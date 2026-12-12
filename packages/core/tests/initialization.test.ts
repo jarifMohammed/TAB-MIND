@@ -77,9 +77,8 @@ describe('InitializationService', () => {
       },
     ];
 
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue(liveTabs),
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(10),
     };
 
@@ -102,9 +101,8 @@ describe('InitializationService', () => {
 
   it('deduplicates concurrent initialization calls and repeated ensureInitialized', async () => {
     const getTabs = vi.fn().mockResolvedValue([]);
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs,
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(null),
     };
 

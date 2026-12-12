@@ -4,12 +4,14 @@ import {
   InitializationService,
   RuleClassifier,
   TabEventProcessor,
-  type BrowserTab,
+  WorkspaceCoordinator,
 } from '@tabmind/core';
 import { ChromeBrowserAdapter } from '../browser/chrome-adapter.js';
 import { APP_NAME, APP_VERSION, CURRENT_PHASE } from '../shared/constants.js';
 import { createLogger } from '../shared/logger.js';
 import { ChromeTabStateStore } from '../storage/chrome-tab-state-store.js';
+import { ChromePreferencesStore } from '../storage/repositories/preferences-repository.js';
+import { IndexedDbWorkspaceStateStore } from '../storage/repositories/workspace-repository.js';
 import { registerBrowserEventHandlers } from './event-handler.js';
 
 export interface BackgroundRuntime {
@@ -17,60 +19,54 @@ export interface BackgroundRuntime {
   processor: TabEventProcessor;
   contextCollector: ContextCollector;
   classificationService: ClassificationService;
+  coordinator: WorkspaceCoordinator;
   dispose: () => void;
 }
 
 /**
- * Wires Chrome adapters and core services and attaches MV3 listeners synchronously.
+ * Wires Chrome adapters, repositories, and core services and attaches MV3 listeners synchronously.
  */
 export function initializeBackgroundServiceWorker(): BackgroundRuntime {
   const lifecycleLogger = createLogger('ServiceWorker');
   const eventLogger = createLogger('BrowserEvents');
-  const classifierLogger = createLogger('Classifier');
+  const engineLogger = createLogger('WorkspaceEngine');
   const storageLogger = createLogger('Storage');
 
   const browserAdapter = new ChromeBrowserAdapter();
-  const stateStore = new ChromeTabStateStore(storageLogger);
+  const tabStateStore = new ChromeTabStateStore(storageLogger);
+  const workspaceStore = new IndexedDbWorkspaceStateStore(storageLogger);
+  const preferencesStore = new ChromePreferencesStore(storageLogger);
+
   const contextCollector = new ContextCollector();
   const classifier = new RuleClassifier({ contextCollector });
   const classificationService = new ClassificationService({
     classifier,
     contextCollector,
-    logger: classifierLogger,
+    logger: engineLogger,
   });
+
+  const coordinator = new WorkspaceCoordinator(
+    browserAdapter,
+    workspaceStore,
+    preferencesStore,
+    engineLogger,
+    {
+      contextCollector,
+      classificationService,
+    },
+  );
 
   const initializationService = new InitializationService(
     browserAdapter,
-    stateStore,
+    tabStateStore,
     lifecycleLogger,
   );
-  const processor = new TabEventProcessor(initializationService, stateStore, eventLogger, {
-    onBatchProcessed: async (result, snapshot) => {
-      if (result.upsertedTabIds.length === 0) {
-        return;
-      }
-
-      const tabsToClassify: BrowserTab[] = [];
-      for (const tabId of result.upsertedTabIds) {
-        const record = snapshot.tabs[tabId];
-        if (!record || record.restricted) {
-          continue;
-        }
-        tabsToClassify.push({
-          id: record.id,
-          url: record.url,
-          title: record.title,
-          domain: record.domain,
-          pinned: record.pinned,
-          windowId: record.windowId,
-          active: record.active,
-          restricted: record.restricted,
-          existingGroupId: record.existingGroupId,
-        });
-      }
-
-      if (tabsToClassify.length > 0) {
-        await classificationService.classifyBatch(tabsToClassify);
+  const processor = new TabEventProcessor(initializationService, tabStateStore, eventLogger, {
+    onBatchProcessed: async (result) => {
+      if (result.upsertedTabIds.length > 0) {
+        await coordinator.processChangedTabs(result.upsertedTabIds);
+      } else if (result.removedTabIds.length > 0) {
+        await coordinator.reconcileOnStartup();
       }
     },
   });
@@ -79,6 +75,8 @@ export function initializeBackgroundServiceWorker(): BackgroundRuntime {
     initializationService,
     processor,
     logger: eventLogger,
+    coordinator,
+    browserAdapter,
   });
 
   lifecycleLogger.info(`${APP_NAME} v${APP_VERSION} worker evaluated — ${CURRENT_PHASE}`);
@@ -88,6 +86,7 @@ export function initializeBackgroundServiceWorker(): BackgroundRuntime {
     processor,
     contextCollector,
     classificationService,
+    coordinator,
     dispose,
   };
 }

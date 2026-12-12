@@ -1,5 +1,11 @@
-import type { CoreLogger, InitializationService, TabEventProcessor } from '@tabmind/core';
+import type {
+  CoreLogger,
+  InitializationService,
+  TabEventProcessor,
+  WorkspaceCoordinator,
+} from '@tabmind/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ChromeBrowserAdapter } from '../src/browser/chrome-adapter.js';
 import { registerBrowserEventHandlers } from '../src/background/event-handler.js';
 
 interface ListenerMock<T extends (...args: never[]) => void> {
@@ -119,5 +125,93 @@ describe('registerBrowserEventHandlers', () => {
     expect(onActivated.listeners).toHaveLength(0);
     expect(onRemoved.listeners).toHaveLength(0);
     expect(onFocusChanged.listeners).toHaveLength(0);
+  });
+
+  it('wires tabGroups, popup runtime messages, and echo suppression when coordinator is provided', async () => {
+    const onInstalled = createListenerMock<(details: chrome.runtime.InstalledDetails) => void>();
+    const onStartup = createListenerMock<() => void>();
+    const onMessage =
+      createListenerMock<
+        (
+          message: unknown,
+          sender: chrome.runtime.MessageSender,
+          sendResponse: (response: unknown) => void,
+        ) => boolean
+      >();
+    const onCreated = createListenerMock<(tab: chrome.tabs.Tab) => void>();
+    const onUpdated =
+      createListenerMock<
+        (tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => void
+      >();
+    const onActivated = createListenerMock<(activeInfo: chrome.tabs.TabActiveInfo) => void>();
+    const onRemoved =
+      createListenerMock<(tabId: number, removeInfo: chrome.tabs.TabRemoveInfo) => void>();
+    const onFocusChanged = createListenerMock<(windowId: number) => void>();
+    const onGroupUpdated = createListenerMock<(group: chrome.tabGroups.TabGroup) => void>();
+    const onGroupRemoved = createListenerMock<(group: chrome.tabGroups.TabGroup) => void>();
+
+    vi.stubGlobal('chrome', {
+      runtime: { onInstalled, onStartup, onMessage },
+      tabs: { onCreated, onUpdated, onActivated, onRemoved },
+      windows: { WINDOW_ID_NONE: -1, onFocusChanged },
+      tabGroups: { onUpdated: onGroupUpdated, onRemoved: onGroupRemoved },
+    });
+
+    const handleGroupUpdated = vi.fn().mockResolvedValue(undefined);
+    const handleGroupRemoved = vi.fn().mockResolvedValue(undefined);
+    const getSnapshot = vi.fn().mockResolvedValue({
+      preferences: { automaticGrouping: true },
+      workspaces: [],
+      tabs: [],
+      assignments: {},
+    });
+    const enqueue = vi.fn();
+
+    const dispose = registerBrowserEventHandlers({
+      initializationService: {
+        initialize: vi.fn().mockResolvedValue(undefined),
+      } as unknown as InitializationService,
+      processor: { enqueue } as unknown as TabEventProcessor,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      coordinator: {
+        handleGroupUpdated,
+        handleGroupRemoved,
+        getSnapshot,
+        reconcileOnStartup: vi.fn().mockResolvedValue(undefined),
+      } as unknown as WorkspaceCoordinator,
+      browserAdapter: {
+        isTabMoveSuppressed: vi.fn().mockReturnValue(true),
+        isGroupUpdateSuppressed: vi.fn().mockImplementation((id: number) => id === 99),
+      } as unknown as ChromeBrowserAdapter,
+    });
+
+    // Suppressed tab groupId echo should not enqueue
+    onUpdated.emit(5, { groupId: 10 }, makeChromeTab({ id: 5, url: 'https://github.com' }));
+    expect(enqueue).not.toHaveBeenCalled();
+
+    // Suppressed group update should not call coordinator; unsuppressed one should
+    onGroupUpdated.emit({ id: 99, windowId: 1, title: 'Echo', color: 'blue', collapsed: false });
+    expect(handleGroupUpdated).not.toHaveBeenCalled();
+
+    onGroupUpdated.emit({ id: 10, windowId: 1, title: 'Sprint', color: 'green', collapsed: false });
+    expect(handleGroupUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 10, title: 'Sprint', color: 'green' }),
+    );
+
+    onGroupRemoved.emit({ id: 10, windowId: 1, title: 'Sprint', color: 'green', collapsed: false });
+    expect(handleGroupRemoved).toHaveBeenCalledWith(10);
+
+    const sendResponse = vi.fn();
+    const listener = onMessage.listeners[0];
+    const isAsync = listener?.({ type: 'GET_SNAPSHOT' }, {}, sendResponse);
+    expect(isAsync).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+
+    dispose();
+    expect(onGroupUpdated.listeners).toHaveLength(0);
+    expect(onGroupRemoved.listeners).toHaveLength(0);
+    expect(onMessage.listeners).toHaveLength(0);
   });
 });

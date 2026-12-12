@@ -129,4 +129,58 @@ describe('ChromeBrowserAdapter', () => {
     const windowId = await adapter.getCurrentWindowId();
     expect(windowId).toBe(12);
   });
+
+  it('creates, updates, queries, moves, and ungroups Chrome tab groups with echo suppression', async () => {
+    const groupMock = vi.fn().mockResolvedValue(55);
+    const ungroupMock = vi.fn().mockResolvedValue(undefined);
+    const tabGroupsQueryMock = vi
+      .fn()
+      .mockResolvedValue([
+        { id: 55, windowId: 10, title: 'Development', color: 'blue', collapsed: false },
+      ]);
+    const tabGroupsGetMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 55,
+        windowId: 10,
+        title: 'Development',
+        color: 'blue',
+        collapsed: false,
+      })
+      .mockRejectedValueOnce(new Error('No group with id: 999'));
+    const tabGroupsUpdateMock = vi.fn().mockResolvedValue({});
+
+    vi.stubGlobal('chrome', {
+      tabs: {
+        group: groupMock,
+        ungroup: ungroupMock,
+      },
+      tabGroups: {
+        query: tabGroupsQueryMock,
+        get: tabGroupsGetMock,
+        update: tabGroupsUpdateMock,
+      },
+    });
+
+    const adapter = new ChromeBrowserAdapter();
+    const createdId = await adapter.createGroup([1, 2], { title: 'Development', color: 'blue' });
+    expect(createdId).toBe(55);
+    expect(groupMock).toHaveBeenCalledWith({ tabIds: [1, 2] });
+    expect(tabGroupsUpdateMock).toHaveBeenCalledWith(55, { title: 'Development', color: 'blue' });
+    expect(adapter.isTabMoveSuppressed(1)).toBe(true);
+    expect(adapter.isGroupUpdateSuppressed(55)).toBe(true);
+
+    await adapter.moveTabsToGroup([3], 55);
+    expect(groupMock).toHaveBeenCalledWith({ groupId: 55, tabIds: [3] });
+
+    await adapter.ungroupTabs([3]);
+    expect(ungroupMock).toHaveBeenCalledWith([3]);
+
+    const groups = await adapter.getGroups();
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.title).toBe('Development');
+
+    expect((await adapter.getGroup(55))?.id).toBe(55);
+    expect(await adapter.getGroup(999)).toBeNull();
+  });
 });

@@ -49,9 +49,8 @@ describe('TabEventProcessor', () => {
   });
 
   it('coalesces rapid tab updates into a single debounced batch', async () => {
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue([]),
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(1),
     };
     const { store, saveSpy, getSnapshot } = createSpyStore();
@@ -103,9 +102,8 @@ describe('TabEventProcessor', () => {
   });
 
   it('drops pending upserts when a tab is removed before flush', async () => {
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue([]),
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(1),
     };
     const { store, getSnapshot } = createSpyStore();
@@ -154,9 +152,8 @@ describe('TabEventProcessor', () => {
       active: true,
       restricted: false,
     };
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue([existingTab]),
-      getTab: vi.fn().mockResolvedValue(existingTab),
       getCurrentWindowId: vi.fn().mockResolvedValue(1),
     };
     const { store, saveSpy } = createSpyStore();
@@ -212,9 +209,8 @@ describe('TabEventProcessor', () => {
         restricted: false,
       },
     ];
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue(tabs),
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(100),
     };
     const { store, getSnapshot } = createSpyStore();
@@ -236,9 +232,8 @@ describe('TabEventProcessor', () => {
   });
 
   it('never logs raw URLs or page titles', async () => {
-    const adapter: BrowserAdapter = {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
       getTabs: vi.fn().mockResolvedValue([]),
-      getTab: vi.fn().mockResolvedValue(null),
       getCurrentWindowId: vi.fn().mockResolvedValue(1),
     };
     const { store } = createSpyStore();

@@ -20,7 +20,8 @@ export {
   type WindowFocusedEvent,
 } from './domain/events.js';
 
-export type { BrowserAdapter } from './ports/browser-adapter.js';
+export type { BrowserAdapter, BrowserGroup, GroupOptions } from './ports/browser-adapter.js';
+export type { PreferencesStore, WorkspaceStateStore } from './ports/workspace-store.js';
 export type { CoreLogger } from './ports/logger.js';
 export {
   createEmptyTabStateSnapshot,
@@ -83,3 +84,36 @@ export {
   type ClassificationResultItem,
   type ClassificationServiceOptions,
 } from './intelligence/classification-service.js';
+
+export {
+  CHROME_GROUP_COLORS,
+  createEmptyWorkspaceState,
+  type AssignmentSource,
+  type CachedClassificationEntry,
+  type PendingReassignment,
+  type PersistedWorkspaceState,
+  type TabAssignment,
+  type TabGroupColor,
+  type WorkspaceGroupBinding,
+} from './workspace/types.js';
+export {
+  GroupingPolicy,
+  isDomainExcluded,
+  type GroupingPolicyConfig,
+  type PolicyEvaluation,
+} from './workspace/grouping-policy.js';
+export { WorkspaceMatcher, type WorkspaceMatch } from './workspace/workspace-matcher.js';
+export { WorkspaceManager } from './workspace/workspace-manager.js';
+export {
+  WorkspaceEngine,
+  type ClassifiedTabInput,
+  type DesiredTabGrouping,
+  type WorkspaceEngineOptions,
+  type WorkspaceProcessResult,
+} from './workspace/workspace-engine.js';
+export { GroupReconciler, type GroupSyncResult } from './workspace/group-reconciler.js';
+export {
+  WorkspaceCoordinator,
+  type CoordinatorSnapshot,
+  type WorkspaceCoordinatorOptions,
+} from './workspace/workspace-coordinator.js';

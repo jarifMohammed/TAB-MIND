@@ -6,29 +6,16 @@ TabMind uses **Vitest** configured via `vitest.config.ts` at the repository root
 
 ## Test Layers
 
-### Phase 3 (Current)
+### MVP Test Suite (Phases 0–8)
 
-- **Core Classification Tests (`packages/core/tests/`):**
-  - `confidence.test.ts`: Confidence clamping/rounding and threshold policy mapping (`auto_group`, `suggest_or_match`, `ungrouped`).
-  - `classifier.test.ts`: Representative MVP dataset across categories, same-domain context differentiation (`stripe.com`, `amazon.com`, `linkedin.com`), context-dependent `youtube.com` classification, `WorkspaceContextHint` cross-domain boosts, unknown/restricted fallback, and `ClassificationService` aggregate-only logging.
-
-- **Core Context Collection Tests (`packages/core/tests/`):**
-  - `url-normalizer.test.ts`: Tracking parameter removal, meaningful parameter preservation/sorting, default port/slash normalization, SPA `#/` preservation, and unsupported scheme exclusion.
-  - `domain-extractor.test.ts`: Multi-part public suffixes (`.co.uk`, `.com.au`), apex/subdomain correlation (`docs.stripe.com` and `stripe.com`), `www` stripping, and `localhost`/IP handling.
-  - `keyword-extractor.test.ts`: Unicode NFKC normalization, camelCase/snake/kebab splitting, stopword filtering, UUID/hash stripping, and title+URL keyword merging.
-  - `context-collector.test.ts`: End-to-end `TabContext` collection, cache hits across tracking param variants, mutable metadata rebinding, LRU eviction, and restricted URL handling.
-- **Extension Integration & Phase 1 Tests (`apps/chrome-extension/tests/`):**
-  - Updated `chrome-adapter.test.ts` verifying `BrowserTab.domain` uses public-suffix registrable domains (`stripe.com`).
-
-- **Core Domain & Service Tests (`packages/core/tests/`):**
-  - Restricted URL detection and basic hostname extraction (`events.test.ts`).
-  - `InitializationService` live-tab reconciliation, stale tab cleanup, and concurrent-call deduplication (`initialization.test.ts`).
-  - `TabEventProcessor` debouncing, coalescing, removal precedence, idempotency, window-scoped activation, and privacy-safe logging (`tab-event-processor.test.ts`).
-- **Extension Adapter & Handler Tests (`apps/chrome-extension/tests/`):**
-  - Manifest V3 structure, icon validation, and Phase 1 minimal permissions (`manifest.test.ts`).
-  - `ChromeBrowserAdapter` and `mapChromeTabToBrowserTab` mapping for `pendingUrl`, restricted schemes, missing IDs, and `groupId` (`chrome-adapter.test.ts`).
-  - `ChromeTabStateStore` persistence and corrupted-schema recovery (`chrome-tab-state-store.test.ts`).
-  - `registerBrowserEventHandlers` listener registration, noise filtering, and disposal (`event-handler.test.ts`).
+- **Core Unit & Integration Tests (`packages/core/tests/`):**
+  - `domain.test.ts`, `events.test.ts`, `initialization.test.ts`, `tab-event-processor.test.ts`: Domain contracts, restricted URLs, service worker state reconstruction, debouncing, and idempotency.
+  - `url-normalizer.test.ts`, `domain-extractor.test.ts`, `keyword-extractor.test.ts`, `context-collector.test.ts`: URL canonicalization, `tldts` public-suffix parsing, keyword extraction, and LRU caching.
+  - `confidence.test.ts`, `classifier.test.ts`: Multi-signal rule classification, same-domain context splits, `youtube.com` dynamic classification, and workspace hint boosts.
+  - `workspace-engine.test.ts`: Cross-domain consolidation (`GitHub` + `Stripe` + `Stack Overflow` + `PostgreSQL`), pinned/excluded/manual overrides, and hysteresis stability.
+  - `integration-scenarios.test.ts`: End-to-end `FakeChromeSimulator` covering all 15 Phase 8 reliability scenarios (single-topic, 3-topic split, duplicate URLs, pinned, closures, group deletion, manual moves/renames, browser/SW restarts, automation toggle, restricted pages) plus 10/30/50/100-tab multi-window batch scale tests.
+- **Extension Adapter, Storage & Handler Tests (`apps/chrome-extension/tests/`):**
+  - `manifest.test.ts`, `shared.test.ts`, `chrome-adapter.test.ts`, `chrome-tab-state-store.test.ts`, `event-handler.test.ts`, `repositories.test.ts`: MV3 manifest validation, Chrome Tabs/Tab Groups adapter + echo suppression, IndexedDB migrations + storage validation, and listener lifecycle.
 
 ### Planned Test Layers (Phases 1–8)
 

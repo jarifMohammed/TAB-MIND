@@ -34,12 +34,18 @@ TabMind follows **Hexagonal Architecture (Ports and Adapters)** to keep browser-
 1. **TypeScript**: `packages/core/tsconfig.json` sets `"types": []` and uses only `"ES2022"` in `lib`.
 2. **ESLint**: `eslint.config.mjs` applies `no-restricted-globals: ["error", "chrome", "window", "document"]` to `packages/core/**/*.ts`.
 
-## Current Phase 3 Scope
+## MVP Architecture Summary (Phases 0–8)
 
-In Phase 3, the deterministic rule-based intelligence layer lives inside `@tabmind/core` (`packages/core/src/intelligence/`):
+All MVP layers strictly follow Hexagonal Architecture:
 
-- **`categories.ts`:** Defines open string-based initial categories (`Development`, `Research`, `Education`, `Career`, `Shopping`, `Entertainment`, `Communication`, `Finance`, `Uncategorized`).
-- **`rules.ts`:** Data-driven `DEFAULT_DOMAIN_RULES` (domain, subdomain, and path rules) and `DEFAULT_KEYWORD_RULES` (strong keywords, supporting keywords, path hints).
-- **`confidence.ts`:** Confidence clamping and policy bands (`auto_group` ≥ `0.85`, `suggest_or_match` `0.60–0.84`, `ungrouped` < `0.60`).
-- **`classifier.ts` (`Classifier` / `RuleClassifier`):** Specificity-aware domain matching (so `aws.amazon.com` and `linkedin.com/learning` override broad apex defaults), context-dependent platform scoring (`youtube.com`, `stripe.com`), keyword scoring, margin ambiguity penalty, and `WorkspaceContextHint` boosts.
-- **`classification-service.ts` (`ClassificationService`):** Integrates `ContextCollector`, `RuleClassifier`, and `evaluateConfidence` into `TabEventProcessor` batch flushes with aggregate-only privacy-safe logging.
+- **`packages/core` (Browser-Independent Core):**
+  - `domain/` (`models.ts`, `events.ts`, `context.ts`): Domain entities and URL safety guards.
+  - `ports/` (`browser-adapter.ts`, `tab-state-store.ts`, `workspace-store.ts`, `logger.ts`): Pure interfaces decoupled from Chrome APIs.
+  - `context/` (`url-normalizer.ts`, `domain-extractor.ts`, `keyword-extractor.ts`, `context-collector.ts`): Tracking-param stripping, `tldts` public-suffix parsing, keyword extraction, and bounded LRU cache.
+  - `intelligence/` (`categories.ts`, `rules.ts`, `confidence.ts`, `classifier.ts`, `classification-service.ts`): Multi-signal deterministic classifier and confidence policy.
+  - `workspace/` (`grouping-policy.ts`, `workspace-matcher.ts`, `workspace-manager.ts`, `workspace-engine.ts`, `group-reconciler.ts`, `workspace-coordinator.ts`): Hysteresis stability, cross-domain workspace matching, per-window Chrome tab group binding reconciliation, and serialized state coordination.
+- **`apps/chrome-extension` (Adapters, Storage & UI):**
+  - `browser/` (`chrome-adapter.ts`, `chrome-tabs.ts`, `chrome-tab-groups.ts`): Chrome Tabs + Tab Groups API adapter with echo suppression.
+  - `storage/` (`database.ts`, `migrations.ts`, `chrome-tab-state-store.ts`, `repositories/`): IndexedDB workspace state store (with `chrome.storage.local` fallback) and `chrome.storage.local` preferences repository.
+  - `background/` (`service-worker.ts`, `initialization.ts`, `event-handler.ts`): Synchronous MV3 listener registration, debounced event batching, and typed popup message handling.
+  - `popup/` (`App.tsx`, `components/`): Minimal React UI for toggling automatic grouping, organizing open tabs, renaming workspaces, manually assigning/ungrouping tabs, excluding domains, and clearing local data.

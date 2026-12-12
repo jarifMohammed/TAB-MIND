@@ -1,0 +1,515 @@
+import { ContextCollector } from '../context/context-collector.js';
+import type { BrowserTab, Classification, UserPreferences, Workspace } from '../domain/models.js';
+import { ClassificationService } from '../intelligence/classification-service.js';
+import type { BrowserAdapter, BrowserGroup } from '../ports/browser-adapter.js';
+import type { CoreLogger } from '../ports/logger.js';
+import type { PreferencesStore, WorkspaceStateStore } from '../ports/workspace-store.js';
+import { GroupReconciler } from './group-reconciler.js';
+import {
+  createEmptyWorkspaceState,
+  type PersistedWorkspaceState,
+  type TabGroupColor,
+} from './types.js';
+import { WorkspaceEngine, type ClassifiedTabInput } from './workspace-engine.js';
+import { WorkspaceManager } from './workspace-manager.js';
+
+export interface WorkspaceCoordinatorOptions {
+  contextCollector?: ContextCollector;
+  classificationService?: ClassificationService;
+  workspaceEngine?: WorkspaceEngine;
+  groupReconciler?: GroupReconciler;
+  workspaceManager?: WorkspaceManager;
+  now?: () => number;
+}
+
+export interface CoordinatorSnapshot {
+  preferences: UserPreferences;
+  workspaces: Workspace[];
+  tabs: BrowserTab[];
+  assignments: Record<number, { workspaceId: string; source: 'auto' | 'manual' }>;
+}
+
+const MAX_PERSISTED_CACHE_ENTRIES = 300;
+
+/**
+ * Serialized application coordinator uniting ContextCollector, ClassificationService,
+ * WorkspaceEngine, GroupReconciler, and persistent storage ports.
+ */
+export class WorkspaceCoordinator {
+  private readonly contextCollector: ContextCollector;
+  private readonly classificationService: ClassificationService;
+  private readonly workspaceEngine: WorkspaceEngine;
+  private readonly groupReconciler: GroupReconciler;
+  private readonly workspaceManager: WorkspaceManager;
+  private readonly now: () => number;
+  private mutationQueue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly browserAdapter: BrowserAdapter,
+    private readonly stateStore: WorkspaceStateStore,
+    private readonly preferencesStore: PreferencesStore,
+    logger: CoreLogger,
+    options: WorkspaceCoordinatorOptions = {},
+  ) {
+    this.now = options.now ?? (() => Date.now());
+    this.contextCollector = options.contextCollector ?? new ContextCollector({ now: this.now });
+    this.classificationService =
+      options.classificationService ??
+      new ClassificationService({ contextCollector: this.contextCollector, logger });
+    this.workspaceManager = options.workspaceManager ?? new WorkspaceManager();
+    this.workspaceEngine =
+      options.workspaceEngine ??
+      new WorkspaceEngine({
+        classificationService: this.classificationService,
+        manager: this.workspaceManager,
+        now: this.now,
+      });
+    this.groupReconciler =
+      options.groupReconciler ??
+      new GroupReconciler(browserAdapter, logger, this.workspaceManager, this.now);
+  }
+
+  private enqueueExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.mutationQueue.then(task, task);
+    this.mutationQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  reconcileOnStartup(): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+        this.preferencesStore.loadPreferences(),
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+        this.browserAdapter.getGroups(),
+      ]);
+
+      const reconciled = this.groupReconciler.reconcileWithBrowser(
+        state,
+        liveTabs,
+        liveGroups,
+        preferences,
+      );
+
+      if (reconciled.mutated) {
+        await this.stateStore.saveState(state);
+      }
+    });
+  }
+
+  processChangedTabs(tabIds: readonly number[]): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+        this.preferencesStore.loadPreferences(),
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+        this.browserAdapter.getGroups(),
+      ]);
+
+      const reconciled = this.groupReconciler.reconcileWithBrowser(
+        state,
+        liveTabs,
+        liveGroups,
+        preferences,
+      );
+
+      const targetIdSet = new Set(tabIds);
+      const targetTabs = liveTabs.filter((tab) => targetIdSet.has(tab.id));
+      let engineMutated = false;
+
+      if (targetTabs.length > 0 && preferences.automaticGrouping) {
+        const classifiedInputs = await this.classifyWithCache(targetTabs, state);
+        const result = this.workspaceEngine.applyClassifiedTabs(
+          classifiedInputs,
+          state,
+          preferences,
+        );
+        engineMutated = result.mutated;
+
+        if (result.desiredGroupings.length > 0) {
+          await this.groupReconciler.applyDesiredGroupings(
+            result.desiredGroupings,
+            state,
+            liveTabs,
+            liveGroups,
+          );
+          engineMutated = true;
+        }
+      }
+
+      if (reconciled.mutated || engineMutated) {
+        await this.stateStore.saveState(state);
+      }
+    });
+  }
+
+  reorganizeAllOpenTabs(): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+        this.preferencesStore.loadPreferences(),
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+        this.browserAdapter.getGroups(),
+      ]);
+
+      this.groupReconciler.reconcileWithBrowser(state, liveTabs, liveGroups, preferences);
+
+      const effectivePrefs: UserPreferences = {
+        ...preferences,
+        automaticGrouping: true,
+      };
+      const classifiedInputs = await this.classifyWithCache(liveTabs, state);
+      const result = this.workspaceEngine.applyClassifiedTabs(
+        classifiedInputs,
+        state,
+        effectivePrefs,
+      );
+
+      if (result.desiredGroupings.length > 0) {
+        await this.groupReconciler.applyDesiredGroupings(
+          result.desiredGroupings,
+          state,
+          liveTabs,
+          liveGroups,
+        );
+      }
+
+      await this.stateStore.saveState(state);
+    });
+  }
+
+  renameWorkspace(workspaceId: string, newName: string): Promise<Workspace | null> {
+    return this.enqueueExclusive(async () => {
+      const state = await this.stateStore.loadState();
+      const updated = this.workspaceManager.renameWorkspace(
+        state,
+        workspaceId,
+        newName,
+        this.now(),
+      );
+      if (!updated) {
+        return null;
+      }
+
+      await this.groupReconciler.syncWorkspaceMetadataToChrome(
+        workspaceId,
+        updated.name,
+        updated.color as TabGroupColor | undefined,
+        state,
+      );
+      await this.stateStore.saveState(state);
+      return updated;
+    });
+  }
+
+  assignTabToWorkspace(
+    tabId: number,
+    options: { workspaceId?: string; newWorkspaceName?: string; category?: string },
+  ): Promise<boolean> {
+    return this.enqueueExclusive(async () => {
+      const [state, liveTabs, liveGroups] = await Promise.all([
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+        this.browserAdapter.getGroups(),
+      ]);
+
+      const tab = liveTabs.find((t) => t.id === tabId);
+      if (!tab) {
+        return false;
+      }
+
+      const timestamp = this.now();
+      let workspaceId = options.workspaceId;
+
+      if (!workspaceId && options.newWorkspaceName) {
+        const created = this.workspaceManager.createWorkspace(
+          state,
+          {
+            name: options.newWorkspaceName,
+            category: options.category ?? 'Custom',
+            manuallyManaged: true,
+          },
+          timestamp,
+        );
+        workspaceId = created.id;
+      }
+
+      if (!workspaceId) {
+        return false;
+      }
+
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace) {
+        return false;
+      }
+
+      const context = this.contextCollector.collect(tab);
+      workspace.manuallyManaged = true;
+      const assigned = this.workspaceManager.assignTab(
+        state,
+        {
+          tabId,
+          workspaceId,
+          confidence: 1,
+          source: 'manual',
+          context,
+        },
+        timestamp,
+      );
+
+      if (!assigned) {
+        return false;
+      }
+
+      this.workspaceManager.pruneEmptyAutoWorkspaces(state);
+
+      await this.groupReconciler.applyDesiredGroupings(
+        [
+          {
+            tabId,
+            windowId: tab.windowId ?? -1,
+            workspaceId: workspace.id,
+            workspaceName: workspace.name,
+            color: (workspace.color as TabGroupColor | undefined) ?? 'blue',
+          },
+        ],
+        state,
+        liveTabs,
+        liveGroups,
+      );
+
+      await this.stateStore.saveState(state);
+      return true;
+    });
+  }
+
+  ungroupTab(tabId: number): Promise<boolean> {
+    return this.enqueueExclusive(async () => {
+      const [state, liveTabs] = await Promise.all([
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+      ]);
+
+      const tab = liveTabs.find((t) => t.id === tabId);
+      if (tab && tab.existingGroupId !== undefined) {
+        await this.browserAdapter.ungroupTabs([tabId]);
+      }
+
+      const changed = this.workspaceManager.unassignTab(state, tabId, this.now());
+      if (changed) {
+        await this.stateStore.saveState(state);
+      }
+      return true;
+    });
+  }
+
+  handleGroupUpdated(group: BrowserGroup): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const state = await this.stateStore.loadState();
+      const binding = state.groupBindings.find((b) => b.chromeGroupId === group.id);
+      if (!binding) {
+        return;
+      }
+
+      const workspace = state.workspaces[binding.workspaceId];
+      if (!workspace) {
+        return;
+      }
+
+      let changed = false;
+      const timestamp = this.now();
+      if (group.title && group.title !== workspace.name) {
+        workspace.name = group.title;
+        workspace.manuallyManaged = true;
+        workspace.updatedAt = timestamp;
+        binding.title = group.title;
+        binding.updatedAt = timestamp;
+        changed = true;
+      }
+      if (group.color !== binding.color) {
+        workspace.color = group.color;
+        binding.color = group.color;
+        binding.updatedAt = timestamp;
+        changed = true;
+      }
+
+      if (changed) {
+        state.updatedAt = timestamp;
+        await this.stateStore.saveState(state);
+      }
+    });
+  }
+
+  handleGroupRemoved(groupId: number): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const state = await this.stateStore.loadState();
+      const removedBindings = state.groupBindings.filter((b) => b.chromeGroupId === groupId);
+      if (removedBindings.length === 0) {
+        return;
+      }
+
+      const timestamp = this.now();
+      state.groupBindings = state.groupBindings.filter((b) => b.chromeGroupId !== groupId);
+      for (const binding of removedBindings) {
+        const ws = state.workspaces[binding.workspaceId];
+        if (!ws) {
+          continue;
+        }
+        // Clear auto-assignments tied to the deleted group so deleted groups are not resurrected
+        for (const tabId of [...ws.tabIds]) {
+          const assignment = state.assignments[tabId];
+          if (assignment?.workspaceId === ws.id && assignment.source === 'auto') {
+            this.workspaceManager.unassignTab(state, tabId, timestamp);
+          }
+        }
+      }
+      this.workspaceManager.pruneEmptyAutoWorkspaces(state);
+      state.updatedAt = timestamp;
+      await this.stateStore.saveState(state);
+    });
+  }
+
+  updatePreferences(partial: Partial<UserPreferences>): Promise<UserPreferences> {
+    return this.enqueueExclusive(async () => {
+      const current = await this.preferencesStore.loadPreferences();
+      const next: UserPreferences = {
+        ...current,
+        ...partial,
+      };
+      await this.preferencesStore.savePreferences(next);
+      return next;
+    });
+  }
+
+  clearWorkspaceData(): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      this.contextCollector.clearCache();
+      await this.stateStore.clearState();
+      await this.stateStore.saveState(createEmptyWorkspaceState(this.now()));
+    });
+  }
+
+  async getSnapshot(): Promise<CoordinatorSnapshot> {
+    const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+      this.preferencesStore.loadPreferences(),
+      this.stateStore.loadState(),
+      this.browserAdapter.getTabs(),
+      this.browserAdapter.getGroups(),
+    ]);
+
+    const reconciled = this.groupReconciler.reconcileWithBrowser(
+      state,
+      liveTabs,
+      liveGroups,
+      preferences,
+    );
+    if (reconciled.mutated) {
+      await this.stateStore.saveState(state);
+    }
+
+    const assignments: Record<number, { workspaceId: string; source: 'auto' | 'manual' }> = {};
+    for (const [idStr, assignment] of Object.entries(state.assignments)) {
+      assignments[Number(idStr)] = {
+        workspaceId: assignment.workspaceId,
+        source: assignment.source,
+      };
+    }
+
+    return {
+      preferences,
+      workspaces: Object.values(state.workspaces).sort((a, b) => b.updatedAt - a.updatedAt),
+      tabs: liveTabs,
+      assignments,
+    };
+  }
+
+  private async classifyWithCache(
+    tabs: readonly BrowserTab[],
+    state: PersistedWorkspaceState,
+  ): Promise<ClassifiedTabInput[]> {
+    const hints = this.workspaceEngine.getWorkspaceHints(state);
+    const results: ClassifiedTabInput[] = [];
+    const uncachedTabs: BrowserTab[] = [];
+    const timestamp = this.now();
+
+    for (const tab of tabs) {
+      const context = this.contextCollector.collect(tab);
+      if (!context.supported) {
+        results.push({
+          tab,
+          context,
+          classification: {
+            category: 'Uncategorized',
+            confidence: 0,
+            source: 'rule',
+            reason: 'Unsupported or restricted URL',
+          },
+        });
+        continue;
+      }
+
+      // Only reuse persisted cache when no workspaces exist to influence workspace hints,
+      // or refresh hints cleanly when workspaces exist.
+      const cacheKey = `${context.normalizedUrl}\u0000${context.normalizedTitle}`;
+      const cached = state.classificationCache[cacheKey];
+      if (cached && hints.length === 0) {
+        const classification: Classification = {
+          category: cached.category,
+          confidence: cached.confidence,
+          source: 'rule',
+          reason: cached.reason,
+        };
+        results.push({ tab, context, classification });
+      } else {
+        uncachedTabs.push(tab);
+      }
+    }
+
+    if (uncachedTabs.length > 0) {
+      const classified = await this.classificationService.classifyBatch(uncachedTabs, hints);
+      for (let i = 0; i < classified.length; i++) {
+        const item = classified[i];
+        const tab = uncachedTabs[i];
+        if (!item || !tab) {
+          continue;
+        }
+        results.push({
+          tab,
+          context: item.context,
+          classification: item.classification,
+        });
+
+        if (item.context.supported) {
+          const cacheKey = `${item.context.normalizedUrl}\u0000${item.context.normalizedTitle}`;
+          state.classificationCache[cacheKey] = {
+            key: cacheKey,
+            category: item.classification.category,
+            confidence: item.classification.confidence,
+            reason: item.classification.reason,
+            updatedAt: timestamp,
+          };
+        }
+      }
+
+      this.pruneClassificationCache(state);
+    }
+
+    return results;
+  }
+
+  private pruneClassificationCache(state: PersistedWorkspaceState): void {
+    const entries = Object.values(state.classificationCache);
+    if (entries.length <= MAX_PERSISTED_CACHE_ENTRIES) {
+      return;
+    }
+    entries.sort((a, b) => b.updatedAt - a.updatedAt);
+    const nextCache: PersistedWorkspaceState['classificationCache'] = {};
+    for (const entry of entries.slice(0, MAX_PERSISTED_CACHE_ENTRIES)) {
+      nextCache[entry.key] = entry;
+    }
+    state.classificationCache = nextCache;
+  }
+}

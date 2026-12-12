@@ -194,6 +194,7 @@ export class TabEventProcessor {
     }
 
     await this.initializationService.ensureInitialized();
+    const coldWakeChanged = new Set(this.initializationService.consumeColdWakeChangedTabIds());
     const snapshot = await this.stateStore.loadSnapshot();
     const timestamp = this.now();
 
@@ -217,6 +218,8 @@ export class TabEventProcessor {
         snapshot.tabs[tab.id] = candidate;
         upsertedTabIds.push(tab.id);
         mutated = true;
+      } else if (coldWakeChanged.has(tab.id)) {
+        upsertedTabIds.push(tab.id);
       }
     }
 

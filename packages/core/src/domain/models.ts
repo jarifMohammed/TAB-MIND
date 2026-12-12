@@ -23,6 +23,8 @@ export interface Workspace {
   name: string;
   category: string;
   tabIds: number[];
+  keywords?: string[];
+  domains?: string[];
   description?: string;
   createdAt: number;
   updatedAt: number;

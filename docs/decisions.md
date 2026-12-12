@@ -58,3 +58,17 @@
 - **Context:** Naive domain-to-category lookup tables misclassify multi-purpose domains (e.g., `aws.amazon.com` vs `amazon.com`, `docs.stripe.com` vs `dashboard.stripe.com`, `linkedin.com/jobs` vs `linkedin.com/learning`, `youtube.com` tutorials vs music).
 - **Decision:** Group domain rules by specificity (`domain + subdomain + path` > `domain + subdomain/path` > `apex domain`) so only the highest-specificity match applies, assign a weak prior (`0.30`) to context-dependent platforms like `youtube.com` so title/URL keywords decide, apply a competing-category margin penalty, and boost matching `WorkspaceContextHint` categories.
 - **Consequences:** Same-domain tabs with distinct contexts classify differently and reproducibly without requiring an LLM or remote API.
+
+## ADR-009: Window-Scoped Chrome Group Bindings & Hysteresis Reassignment
+
+- **Status:** Accepted (Phases 4–5)
+- **Context:** Chrome tab groups belong to a single browser window (`chrome.tabs.group` rejects cross-window tab arrays), Chrome assigns new numeric `groupId` values on session restore, and noisy SPA title updates can otherwise bounce tabs between groups.
+- **Decision:** Keep internal workspace IDs (`string`) separate from Chrome group IDs (`number`), bind `(workspaceId, windowId) -> chromeGroupId` in `WorkspaceGroupBinding`, re-link bindings by window + title on session restore, suppress self-initiated mutation echoes, and enforce a 2-observation hysteresis streak + confidence delta before moving an already-assigned tab.
+- **Consequences:** Multi-window workspaces never throw cross-window errors, restarts do not duplicate groups, and manual overrides are never overwritten.
+
+## ADR-010: Serialized `WorkspaceCoordinator` with IndexedDB + `chrome.storage.local`
+
+- **Status:** Accepted (Phase 6)
+- **Context:** Concurrent Chrome tab events, group events, and popup actions in an MV3 service worker can race on read-modify-write storage cycles.
+- **Decision:** Serialize all workspace state mutations through `WorkspaceCoordinator.enqueueExclusive`, store structured workspace state and classification cache in IndexedDB (`tabmind_db` v1 with schema validation and migrations, plus `chrome.storage.local` fallback), and store `UserPreferences` in `chrome.storage.local`.
+- **Consequences:** Prevents lost updates, survives service worker and browser restarts cleanly, and lets users clear all local workspace data on demand.

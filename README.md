@@ -2,7 +2,7 @@
 
 **Local-first, context-aware Chrome extension (Manifest V3) that automatically organizes browser tabs into meaningful task-level groups.**
 
-> Current Status: **Phase 3 — Rule-Based Classification Engine** (multi-signal domain/subdomain/path/keyword/workspace-hint classifier and calibrated confidence policy).
+> Current Status: **MVP Complete (Phases 0–8)** — Local-first rule-based tab classification, hysteresis workspace engine, native Chrome Tab Groups integration, IndexedDB + `chrome.storage.local` persistence, and popup management UI.
 
 ## Overview
 

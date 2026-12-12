@@ -3,10 +3,10 @@ import { APP_NAME, APP_VERSION, CURRENT_PHASE } from '../src/shared/constants.js
 import { createLogger } from '../src/shared/logger.js';
 
 describe('shared extension helpers', () => {
-  it('exports expected Phase 3 constants', () => {
+  it('exports expected MVP constants', () => {
     expect(APP_NAME).toBe('TabMind');
     expect(APP_VERSION).toBe('0.1.0');
-    expect(CURRENT_PHASE).toContain('Phase 3');
+    expect(CURRENT_PHASE).toContain('MVP');
   });
 
   it('prefixes log messages with TabMind scope', () => {

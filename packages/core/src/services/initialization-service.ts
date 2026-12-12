@@ -65,10 +65,11 @@ export interface InitializationOptions {
 export class InitializationService {
   private initializedInWorker = false;
   private inFlight: Promise<TabStateSnapshot> | null = null;
+  private readonly pendingColdWakeChangedIds = new Set<number>();
   private readonly now: () => number;
 
   constructor(
-    private readonly browserAdapter: BrowserAdapter,
+    private readonly browserAdapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'>,
     private readonly stateStore: TabStateStore,
     private readonly logger: CoreLogger,
     options: InitializationOptions = {},
@@ -85,6 +86,15 @@ export class InitializationService {
       return this.stateStore.loadSnapshot();
     }
     return this.initialize('worker_wake', false);
+  }
+
+  consumeColdWakeChangedTabIds(): number[] {
+    if (this.pendingColdWakeChangedIds.size === 0) {
+      return [];
+    }
+    const ids = Array.from(this.pendingColdWakeChangedIds);
+    this.pendingColdWakeChangedIds.clear();
+    return ids;
   }
 
   /**
@@ -129,9 +139,15 @@ export class InitializationService {
       if (!existing) {
         nextSnapshot.tabs[tab.id] = candidate;
         added++;
+        if (reason === 'worker_wake') {
+          this.pendingColdWakeChangedIds.add(tab.id);
+        }
       } else if (hasTrackedTabChanged(existing, candidate)) {
         nextSnapshot.tabs[tab.id] = candidate;
         updated++;
+        if (reason === 'worker_wake') {
+          this.pendingColdWakeChangedIds.add(tab.id);
+        }
       } else {
         nextSnapshot.tabs[tab.id] = existing;
         unchanged++;

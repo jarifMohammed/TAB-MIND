@@ -23,5 +23,5 @@
     "service_worker": "background/service-worker.js",
     "type": "module"
   },
-  "permissions": ["tabs", "storage"]
+  "permissions": ["tabs", "storage", "tabGroups"]
 }
