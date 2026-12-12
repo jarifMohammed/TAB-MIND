@@ -51,3 +51,10 @@
 - **Context:** Tracking query parameters (`utm_*`, `fbclid`, `gclid`) create artificial URL differences, whereas blindly stripping all query strings or hashes destroys task context (such as YouTube `?v=`, search `?q=`, or SPA `#/` routes).
 - **Decision:** Strip a curated blocklist of tracking/attribution parameters while preserving and sorting all other query parameters, preserving SPA `#/` hash routes, and caching computed `TabContext` in a bounded 500-entry LRU `Map` keyed by normalized URL and normalized title.
 - **Consequences:** Related tabs remain distinguishable by task parameters while avoiding redundant text/URL processing and unbounded memory growth.
+
+## ADR-008: Specificity-Precedence Multi-Signal Rule Classifier
+
+- **Status:** Accepted (Phase 3)
+- **Context:** Naive domain-to-category lookup tables misclassify multi-purpose domains (e.g., `aws.amazon.com` vs `amazon.com`, `docs.stripe.com` vs `dashboard.stripe.com`, `linkedin.com/jobs` vs `linkedin.com/learning`, `youtube.com` tutorials vs music).
+- **Decision:** Group domain rules by specificity (`domain + subdomain + path` > `domain + subdomain/path` > `apex domain`) so only the highest-specificity match applies, assign a weak prior (`0.30`) to context-dependent platforms like `youtube.com` so title/URL keywords decide, apply a competing-category margin penalty, and boost matching `WorkspaceContextHint` categories.
+- **Consequences:** Same-domain tabs with distinct contexts classify differently and reproducibly without requiring an LLM or remote API.

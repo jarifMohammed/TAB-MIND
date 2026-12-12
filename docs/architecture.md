@@ -34,11 +34,12 @@ TabMind follows **Hexagonal Architecture (Ports and Adapters)** to keep browser-
 1. **TypeScript**: `packages/core/tsconfig.json` sets `"types": []` and uses only `"ES2022"` in `lib`.
 2. **ESLint**: `eslint.config.mjs` applies `no-restricted-globals: ["error", "chrome", "window", "document"]` to `packages/core/**/*.ts`.
 
-## Current Phase 2 Scope
+## Current Phase 3 Scope
 
-In Phase 2, browser-independent context extraction lives inside `@tabmind/core` (`packages/core/src/context/`):
+In Phase 3, the deterministic rule-based intelligence layer lives inside `@tabmind/core` (`packages/core/src/intelligence/`):
 
-- **`url-normalizer.ts` (`normalizeUrl`):** Canonicalizes HTTP/HTTPS URLs, strips default ports and marketing/tracking query parameters (`utm_*`, `fbclid`, `gclid`, `si`, etc.) while preserving meaningful paths, query params, and SPA `#/` routes, and excludes unsupported schemes.
-- **`domain-extractor.ts` (`extractDomainInfo`, `extractRegistrableDomain`):** Uses Mozilla Public Suffix List parsing via `tldts` so multi-part suffixes (`.co.uk`, `.com.au`) and subdomains (`docs.stripe.com` → `stripe.com`) resolve accurately.
-- **`keyword-extractor.ts`:** Applies Unicode NFKC normalization, camelCase/kebab/snake splitting, stopword filtering, and ID/hash stripping across titles and URL path segments.
-- **`context-collector.ts` (`ContextCollector`):** Produces `TabContext` records with bounded LRU caching (default 500 entries) and integrates into the extension's `TabEventProcessor` batch hook without logging sensitive browsing metadata.
+- **`categories.ts`:** Defines open string-based initial categories (`Development`, `Research`, `Education`, `Career`, `Shopping`, `Entertainment`, `Communication`, `Finance`, `Uncategorized`).
+- **`rules.ts`:** Data-driven `DEFAULT_DOMAIN_RULES` (domain, subdomain, and path rules) and `DEFAULT_KEYWORD_RULES` (strong keywords, supporting keywords, path hints).
+- **`confidence.ts`:** Confidence clamping and policy bands (`auto_group` ≥ `0.85`, `suggest_or_match` `0.60–0.84`, `ungrouped` < `0.60`).
+- **`classifier.ts` (`Classifier` / `RuleClassifier`):** Specificity-aware domain matching (so `aws.amazon.com` and `linkedin.com/learning` override broad apex defaults), context-dependent platform scoring (`youtube.com`, `stripe.com`), keyword scoring, margin ambiguity penalty, and `WorkspaceContextHint` boosts.
+- **`classification-service.ts` (`ClassificationService`):** Integrates `ContextCollector`, `RuleClassifier`, and `evaluateConfidence` into `TabEventProcessor` batch flushes with aggregate-only privacy-safe logging.

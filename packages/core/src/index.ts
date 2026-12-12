@@ -52,3 +52,34 @@ export {
   normalizeText,
 } from './context/keyword-extractor.js';
 export { ContextCollector, type ContextCollectorOptions } from './context/context-collector.js';
+
+export {
+  CLASSIFICATION_CATEGORIES,
+  INITIAL_CATEGORIES,
+  type BuiltInCategory,
+} from './intelligence/categories.js';
+export {
+  clampConfidence,
+  DEFAULT_CONFIDENCE_THRESHOLDS,
+  evaluateConfidence,
+  type ConfidencePolicyAction,
+  type ConfidenceThresholds,
+} from './intelligence/confidence.js';
+export {
+  DEFAULT_DOMAIN_RULES,
+  DEFAULT_KEYWORD_RULES,
+  type DomainRule,
+  type KeywordRuleSet,
+} from './intelligence/rules.js';
+export {
+  RuleClassifier,
+  type Classifier,
+  type ClassifyOptions,
+  type RuleClassifierConfig,
+  type WorkspaceContextHint,
+} from './intelligence/classifier.js';
+export {
+  ClassificationService,
+  type ClassificationResultItem,
+  type ClassificationServiceOptions,
+} from './intelligence/classification-service.js';

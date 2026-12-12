@@ -6,7 +6,11 @@ TabMind uses **Vitest** configured via `vitest.config.ts` at the repository root
 
 ## Test Layers
 
-### Phase 2 (Current)
+### Phase 3 (Current)
+
+- **Core Classification Tests (`packages/core/tests/`):**
+  - `confidence.test.ts`: Confidence clamping/rounding and threshold policy mapping (`auto_group`, `suggest_or_match`, `ungrouped`).
+  - `classifier.test.ts`: Representative MVP dataset across categories, same-domain context differentiation (`stripe.com`, `amazon.com`, `linkedin.com`), context-dependent `youtube.com` classification, `WorkspaceContextHint` cross-domain boosts, unknown/restricted fallback, and `ClassificationService` aggregate-only logging.
 
 - **Core Context Collection Tests (`packages/core/tests/`):**
   - `url-normalizer.test.ts`: Tracking parameter removal, meaningful parameter preservation/sorting, default port/slash normalization, SPA `#/` preservation, and unsupported scheme exclusion.

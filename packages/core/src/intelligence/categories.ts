@@ -1,0 +1,30 @@
+/**
+ * Initial built-in classification categories.
+ * Represented as open string constants so future custom or learned categories remain compatible.
+ */
+export const CLASSIFICATION_CATEGORIES = {
+  DEVELOPMENT: 'Development',
+  RESEARCH: 'Research',
+  EDUCATION: 'Education',
+  CAREER: 'Career',
+  SHOPPING: 'Shopping',
+  ENTERTAINMENT: 'Entertainment',
+  COMMUNICATION: 'Communication',
+  FINANCE: 'Finance',
+  UNCATEGORIZED: 'Uncategorized',
+} as const;
+
+export type BuiltInCategory =
+  (typeof CLASSIFICATION_CATEGORIES)[keyof typeof CLASSIFICATION_CATEGORIES];
+
+export const INITIAL_CATEGORIES: readonly BuiltInCategory[] = [
+  CLASSIFICATION_CATEGORIES.DEVELOPMENT,
+  CLASSIFICATION_CATEGORIES.RESEARCH,
+  CLASSIFICATION_CATEGORIES.EDUCATION,
+  CLASSIFICATION_CATEGORIES.CAREER,
+  CLASSIFICATION_CATEGORIES.SHOPPING,
+  CLASSIFICATION_CATEGORIES.ENTERTAINMENT,
+  CLASSIFICATION_CATEGORIES.COMMUNICATION,
+  CLASSIFICATION_CATEGORIES.FINANCE,
+  CLASSIFICATION_CATEGORIES.UNCATEGORIZED,
+];

@@ -2,7 +2,7 @@
 
 **Local-first, context-aware Chrome extension (Manifest V3) that automatically organizes browser tabs into meaningful task-level groups.**
 
-> Current Status: **Phase 2 — Context Collection** (URL normalization, tracking param stripping, public-suffix domain parsing, keyword extraction, and bounded LRU context caching).
+> Current Status: **Phase 3 — Rule-Based Classification Engine** (multi-signal domain/subdomain/path/keyword/workspace-hint classifier and calibrated confidence policy).
 
 ## Overview
 
