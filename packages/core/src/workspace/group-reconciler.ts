@@ -266,8 +266,34 @@ export class GroupReconciler {
           (id) => liveTabMap.get(id)?.existingGroupId !== targetChromeGroupId,
         );
         if (tabsNeedingMove.length > 0) {
-          await this.browserAdapter.moveTabsToGroup(tabsNeedingMove, targetChromeGroupId);
-          tabsMoved += tabsNeedingMove.length;
+          try {
+            await this.browserAdapter.moveTabsToGroup(tabsNeedingMove, targetChromeGroupId);
+            tabsMoved += tabsNeedingMove.length;
+          } catch {
+            // Group may have vanished while async classification was running; recreate safely
+            state.groupBindings = state.groupBindings.filter(
+              (b) => b.chromeGroupId !== targetChromeGroupId,
+            );
+            const fallbackCreated = await this.safeCreateGroup(
+              bucket.tabIds,
+              bucket.windowId,
+              bucket.title,
+              bucket.color,
+            );
+            if (fallbackCreated !== null) {
+              groupsCreated++;
+              tabsMoved += bucket.tabIds.length;
+              this.upsertBinding(state, {
+                workspaceId: bucket.workspaceId,
+                windowId: bucket.windowId,
+                chromeGroupId: fallbackCreated,
+                title: bucket.title,
+                color: bucket.color,
+                updatedAt: timestamp,
+              });
+            }
+            continue;
+          }
         }
 
         const liveGroup = liveGroupMap.get(targetChromeGroupId);
@@ -278,28 +304,36 @@ export class GroupReconciler {
           !workspace.manuallyManaged &&
           (liveGroup.title !== bucket.title || liveGroup.color !== bucket.color)
         ) {
-          await this.browserAdapter.updateGroup(targetChromeGroupId, {
-            title: bucket.title,
-            color: bucket.color,
-          });
-          groupsUpdated++;
+          try {
+            await this.browserAdapter.updateGroup(targetChromeGroupId, {
+              title: bucket.title,
+              color: bucket.color,
+            });
+            groupsUpdated++;
+          } catch {
+            // Ignore if group was deleted concurrently
+          }
         }
       } else {
-        const newGroupId = await this.browserAdapter.createGroup(bucket.tabIds, {
-          title: bucket.title,
-          color: bucket.color,
-        });
-        groupsCreated++;
-        tabsMoved += bucket.tabIds.length;
+        const newGroupId = await this.safeCreateGroup(
+          bucket.tabIds,
+          bucket.windowId,
+          bucket.title,
+          bucket.color,
+        );
+        if (newGroupId !== null) {
+          groupsCreated++;
+          tabsMoved += bucket.tabIds.length;
 
-        this.upsertBinding(state, {
-          workspaceId: bucket.workspaceId,
-          windowId: bucket.windowId,
-          chromeGroupId: newGroupId,
-          title: bucket.title,
-          color: bucket.color,
-          updatedAt: timestamp,
-        });
+          this.upsertBinding(state, {
+            workspaceId: bucket.workspaceId,
+            windowId: bucket.windowId,
+            chromeGroupId: newGroupId,
+            title: bucket.title,
+            color: bucket.color,
+            updatedAt: timestamp,
+          });
+        }
       }
     }
 
@@ -338,6 +372,48 @@ export class GroupReconciler {
         binding.color = color;
       }
       binding.updatedAt = this.now();
+    }
+  }
+
+  private async safeCreateGroup(
+    tabIds: readonly number[],
+    windowId: number,
+    title: string,
+    color: TabGroupColor,
+  ): Promise<number | null> {
+    if (tabIds.length === 0) {
+      return null;
+    }
+
+    try {
+      return await this.browserAdapter.createGroup([...tabIds], {
+        title,
+        color,
+        windowId,
+      });
+    } catch {
+      // Filter to surviving tabs in the same window in case a tab closed concurrently
+      const surviving: number[] = [];
+      for (const id of tabIds) {
+        const live = await this.browserAdapter.getTab(id);
+        if (live && live.windowId === windowId) {
+          surviving.push(id);
+        }
+      }
+      if (surviving.length === 0) {
+        return null;
+      }
+      try {
+        return await this.browserAdapter.createGroup(surviving, {
+          title,
+          color,
+          windowId,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Unknown createGroup error';
+        this.logger.warn(`group_create_skipped error=${msg}`);
+        return null;
+      }
     }
   }
 

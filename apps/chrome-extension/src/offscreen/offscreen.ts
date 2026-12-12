@@ -30,42 +30,15 @@ function configureTransformersEnv(): void {
 
 let extractorPromise: Promise<FeatureExtractionPipeline> | null = null;
 
-async function hasWebGpuAdapter(): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
-    return false;
-  }
-  try {
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
-    const adapter = await gpu?.requestAdapter();
-    return Boolean(adapter);
-  } catch {
-    return false;
-  }
-}
-
 async function getExtractor(): Promise<FeatureExtractionPipeline> {
   if (!extractorPromise) {
     extractorPromise = (async () => {
       configureTransformersEnv();
-      const useWebGpu = await hasWebGpuAdapter();
-      const device = useWebGpu ? 'webgpu' : 'wasm';
-      logger.info(`loading_model id=${MODEL_ID} device=${device}`);
-
-      try {
-        return await pipeline('feature-extraction', MODEL_ID, {
-          dtype: 'q8',
-          device,
-        });
-      } catch (err) {
-        if (device === 'webgpu') {
-          logger.warn('webgpu_init_failed falling_back_to_wasm');
-          return await pipeline('feature-extraction', MODEL_ID, {
-            dtype: 'q8',
-            device: 'wasm',
-          });
-        }
-        throw err;
-      }
+      logger.info(`loading_model id=${MODEL_ID} device=wasm`);
+      return await pipeline('feature-extraction', MODEL_ID, {
+        dtype: 'q8',
+        device: 'wasm',
+      });
     })().catch((err: unknown) => {
       extractorPromise = null;
       throw err;

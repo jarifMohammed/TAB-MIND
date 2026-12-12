@@ -13,6 +13,7 @@ export interface GroupOptions {
   title?: string;
   color?: TabGroupColor;
   collapsed?: boolean;
+  windowId?: number;
 }
 
 /**

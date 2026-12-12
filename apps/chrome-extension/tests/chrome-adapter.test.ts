@@ -133,6 +133,7 @@ describe('ChromeBrowserAdapter', () => {
   it('creates, updates, queries, moves, and ungroups Chrome tab groups with echo suppression', async () => {
     const groupMock = vi.fn().mockResolvedValue(55);
     const ungroupMock = vi.fn().mockResolvedValue(undefined);
+    const tabsGetMock = vi.fn().mockResolvedValue(makeChromeTab({ id: 1, windowId: 10 }));
     const tabGroupsQueryMock = vi
       .fn()
       .mockResolvedValue([
@@ -152,6 +153,7 @@ describe('ChromeBrowserAdapter', () => {
 
     vi.stubGlobal('chrome', {
       tabs: {
+        get: tabsGetMock,
         group: groupMock,
         ungroup: ungroupMock,
       },
@@ -165,7 +167,10 @@ describe('ChromeBrowserAdapter', () => {
     const adapter = new ChromeBrowserAdapter();
     const createdId = await adapter.createGroup([1, 2], { title: 'Development', color: 'blue' });
     expect(createdId).toBe(55);
-    expect(groupMock).toHaveBeenCalledWith({ tabIds: [1, 2] });
+    expect(groupMock).toHaveBeenCalledWith({
+      tabIds: [1, 2],
+      createProperties: { windowId: 10 },
+    });
     expect(tabGroupsUpdateMock).toHaveBeenCalledWith(55, { title: 'Development', color: 'blue' });
     expect(adapter.isTabMoveSuppressed(1)).toBe(true);
     expect(adapter.isGroupUpdateSuppressed(55)).toBe(true);

@@ -180,8 +180,17 @@ export class ChromeBrowserAdapter implements BrowserAdapter {
       throw new Error('Cannot create Chrome tab group with empty tabIds');
     }
 
+    let targetWindowId = options?.windowId;
+    if (targetWindowId === undefined || targetWindowId < 0) {
+      const firstTab = await chrome.tabs.get(tuple[0]);
+      targetWindowId = firstTab.windowId;
+    }
+
     this.markSuppressedTabs(tuple);
-    const groupId = await chrome.tabs.group({ tabIds: tuple });
+    const groupId = await chrome.tabs.group({
+      tabIds: tuple,
+      ...(targetWindowId >= 0 ? { createProperties: { windowId: targetWindowId } } : {}),
+    });
     this.markSuppressedGroup(groupId);
 
     if (

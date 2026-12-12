@@ -1,14 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
-
-const ORT_WASM_FILES = [
-  'ort-wasm-simd-threaded.jsep.wasm',
-  'ort-wasm-simd-threaded.jsep.mjs',
-  'ort-wasm-simd-threaded.wasm',
-  'ort-wasm-simd-threaded.mjs',
-];
 
 function copyOnnxWasmAssets(): Plugin {
   return {
@@ -27,10 +20,12 @@ function copyOnnxWasmAssets(): Plugin {
       }
 
       mkdirSync(targetDir, { recursive: true });
-      for (const fileName of ORT_WASM_FILES) {
-        const src = resolve(sourceDir, fileName);
-        if (existsSync(src)) {
-          copyFileSync(src, resolve(targetDir, fileName));
+      for (const fileName of readdirSync(sourceDir)) {
+        if (
+          fileName.startsWith('ort-wasm') &&
+          (fileName.endsWith('.wasm') || fileName.endsWith('.mjs'))
+        ) {
+          copyFileSync(resolve(sourceDir, fileName), resolve(targetDir, fileName));
         }
       }
     },

@@ -140,11 +140,16 @@ export class WorkspaceCoordinator {
         engineMutated = result.mutated;
 
         if (result.desiredGroupings.length > 0) {
+          const [freshTabs, freshGroups] = await Promise.all([
+            this.browserAdapter.getTabs(),
+            this.browserAdapter.getGroups(),
+          ]);
+          this.groupReconciler.reconcileWithBrowser(state, freshTabs, freshGroups, preferences);
           await this.groupReconciler.applyDesiredGroupings(
             result.desiredGroupings,
             state,
-            liveTabs,
-            liveGroups,
+            freshTabs,
+            freshGroups,
           );
           engineMutated = true;
         }
@@ -179,11 +184,16 @@ export class WorkspaceCoordinator {
       );
 
       if (result.desiredGroupings.length > 0) {
+        const [freshTabs, freshGroups] = await Promise.all([
+          this.browserAdapter.getTabs(),
+          this.browserAdapter.getGroups(),
+        ]);
+        this.groupReconciler.reconcileWithBrowser(state, freshTabs, freshGroups, effectivePrefs);
         await this.groupReconciler.applyDesiredGroupings(
           result.desiredGroupings,
           state,
-          liveTabs,
-          liveGroups,
+          freshTabs,
+          freshGroups,
         );
       }
 
