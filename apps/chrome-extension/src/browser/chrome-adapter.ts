@@ -28,9 +28,16 @@ function readPublicPageSnippet(): string {
     parts.push(metaDesc.trim());
   }
 
+  const CHROME_CHROME_SELECTOR =
+    'header, nav, footer, [role="navigation"], [role="banner"], [role="contentinfo"]';
+
   const headings = document.querySelectorAll('h1, h2, h3, [role="heading"]');
-  for (let i = 0; i < Math.min(5, headings.length); i++) {
-    const text = headings[i]?.textContent.trim();
+  for (let i = 0; i < headings.length && parts.length < 7; i++) {
+    const heading = headings[i];
+    if (!heading || heading.closest(CHROME_CHROME_SELECTOR)) {
+      continue;
+    }
+    const text = heading.textContent.trim();
     if (text) {
       parts.push(text);
     }
@@ -38,8 +45,12 @@ function readPublicPageSnippet(): string {
 
   const labels = document.querySelectorAll('label, button[type="submit"]');
   const labelTexts: string[] = [];
-  for (let i = 0; i < Math.min(8, labels.length); i++) {
-    const text = labels[i]?.textContent.replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < labels.length && labelTexts.length < 8; i++) {
+    const label = labels[i];
+    if (!label || label.closest(CHROME_CHROME_SELECTOR)) {
+      continue;
+    }
+    const text = label.textContent.replace(/\s+/g, ' ').trim();
     if (text && text.length <= 80) {
       labelTexts.push(text);
     }
@@ -65,7 +76,9 @@ function readPublicPageSnippet(): string {
         tag === 'SELECT' ||
         tag === 'OPTION' ||
         parent.isContentEditable ||
-        parent.closest('input, textarea, select, [contenteditable="true"], [type="password"]')
+        parent.closest(
+          'header, nav, footer, [role="navigation"], [role="banner"], [role="contentinfo"], input, textarea, select, [contenteditable="true"], [type="password"]',
+        )
       ) {
         return NodeFilter.FILTER_REJECT;
       }

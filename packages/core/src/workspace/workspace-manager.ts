@@ -117,9 +117,10 @@ export class WorkspaceManager {
     }
 
     if (params.context && params.context.supported) {
+      const structuralKeywords = [...params.context.titleKeywords, ...params.context.urlKeywords];
       targetWorkspace.keywords = mergeUnique(
         targetWorkspace.keywords,
-        params.context.keywords,
+        structuralKeywords,
         MAX_WORKSPACE_KEYWORDS,
       );
       if (params.context.registrableDomain) {

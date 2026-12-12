@@ -77,6 +77,17 @@ function matchesKeyword(keywordSet: ReadonlySet<string>, token: string): boolean
   return keywordSet.has(token) || keywordSet.has(`${token}s`);
 }
 
+function getStructuralKeywordSet(context: TabContext): Set<string> {
+  const titleAndUrl = new Set([...context.titleKeywords, ...context.urlKeywords]);
+  const lowerSubdomain = context.subdomain.toLowerCase();
+  const snippetOnly = new Set(
+    (context.snippetKeywords ?? []).filter(
+      (kw) => !titleAndUrl.has(kw) && !lowerSubdomain.includes(kw),
+    ),
+  );
+  return new Set(context.keywords.filter((kw) => !snippetOnly.has(kw)));
+}
+
 function getNormalizedPathname(normalizedUrl: string): string {
   try {
     return new URL(normalizedUrl).pathname;
@@ -248,7 +259,7 @@ export class RuleClassifier implements Classifier {
   }
 
   private applyKeywordRules(context: TabContext, evidenceMap: Map<string, CategoryEvidence>): void {
-    const keywordSet = new Set(context.keywords);
+    const keywordSet = getStructuralKeywordSet(context);
     const pathSegmentSet = new Set(context.pathSegments.map((s) => s.toLowerCase()));
 
     for (const ruleSet of this.keywordRules) {
@@ -282,7 +293,7 @@ export class RuleClassifier implements Classifier {
       return;
     }
 
-    const tabKeywordSet = new Set(context.keywords);
+    const tabKeywordSet = getStructuralKeywordSet(context);
 
     for (const workspace of workspaces) {
       const sharedKeywords = workspace.keywords.filter((kw) => matchesKeyword(tabKeywordSet, kw));

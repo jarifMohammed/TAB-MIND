@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CLASSIFICATION_CATEGORIES,
+  ClassificationService,
   cosineSimilarity,
   createEmptyWorkspaceState,
   DEFAULT_USER_PREFERENCES,
@@ -203,5 +204,60 @@ describe('v0.2 Real-world URLs, Page Snippets, Opener Inheritance & HybridClassi
     const res = await hybrid.classify(makeTab(1, 'https://example.org/unknown', 'Unknown Page'));
     expect(res.category).toBe(CLASSIFICATION_CATEGORIES.UNCATEGORIZED);
     expect(res.source).toBe('rule');
+  });
+
+  it('does not force generic company homepages (www.amd.com/en.html) into Career on weak semantic or snippet signals', async () => {
+    // Orthogonal basis except AMD homepage has weak (0.28) cosine overlap with Career prototype
+    // and existing Career workspace has higher (0.50) tech-keyword overlap.
+    const provider: EmbeddingProvider = {
+      embed: vi.fn((text: string) => {
+        const lower = text.toLowerCase();
+        if (lower.includes('amd.com') || lower.includes('together we advance')) {
+          return Promise.resolve([0.28, 0.96, 0, 0]);
+        }
+        if (
+          lower.includes('job posting') ||
+          lower.includes('candidate') ||
+          lower.includes('career')
+        ) {
+          return Promise.resolve([1, 0, 0, 0]);
+        }
+        return Promise.resolve([0, 0, 1, 0]);
+      }),
+    };
+
+    const hybrid = new HybridClassifier({ embeddingProvider: provider });
+    const amdHomeTab = makeTab(30, 'https://www.amd.com/en.html', 'AMD | together we advance_AI', {
+      pageSnippet:
+        'AMD delivers leadership high-performance computing and AI solutions | Explore Careers',
+    });
+
+    const directClassification = await hybrid.classify(amdHomeTab);
+    expect(directClassification.confidence).toBeLessThan(0.85);
+
+    const engine = new WorkspaceEngine({
+      now: () => 400,
+      classificationService: new ClassificationService({ classifier: hybrid }),
+    });
+    const state = createEmptyWorkspaceState(400);
+    await engine.processTabs(
+      [
+        makeTab(
+          31,
+          'https://bjitgroup.com/career',
+          'BJIT Group Careers — Software & AI Solutions',
+          {
+            pageSnippet: 'Engineering platform solutions and global software careers',
+          },
+        ),
+        amdHomeTab,
+      ],
+      state,
+      DEFAULT_USER_PREFERENCES,
+    );
+
+    const careerWs = Object.values(state.workspaces).find((w) => w.name === 'Career');
+    expect(careerWs?.tabIds).toEqual([31]);
+    expect(state.assignments[30]).toBeUndefined();
   });
 });

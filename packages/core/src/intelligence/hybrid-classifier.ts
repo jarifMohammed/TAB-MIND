@@ -214,12 +214,16 @@ export class HybridClassifier implements Classifier {
         options.existingWorkspaces ?? [],
       );
 
-      // Calibrate confidence from softmax probability + absolute cosine floor
+      // Calibrate confidence from absolute cosine floor + softmax margin.
+      // Weak cosine matches (< 0.36) stay below auto-group confidence so generic
+      // company/product homepages (e.g. amd.com/en.html) are not forced into a group.
       let semanticConfidence = 0;
-      if (bestSimilarity >= 0.2) {
+      if (bestSimilarity >= 0.36) {
         semanticConfidence = clampConfidence(
-          Math.max(bestProb * 0.98, 0.42 + (bestSimilarity - 0.2) * 1.6),
+          Math.max(bestProb * 0.98, 0.56 + (bestSimilarity - 0.36) * 1.4),
         );
+      } else if (bestSimilarity >= 0.2) {
+        semanticConfidence = clampConfidence(0.42 + (bestSimilarity - 0.2) * 1.4);
       }
 
       // Boost when weak rule signal and semantic model agree on the same category
@@ -229,16 +233,23 @@ export class HybridClassifier implements Classifier {
         );
       }
 
-      if (wsMatch && wsMatch.similarity >= 0.48) {
-        const wsConfidence = clampConfidence(0.75 + (wsMatch.similarity - 0.48) * 1.15);
-        if (wsConfidence >= semanticConfidence && wsConfidence > ruleResult.confidence) {
-          return {
-            category: wsMatch.workspace.category,
-            workspaceId: wsMatch.workspace.id,
-            confidence: wsConfidence,
-            source: 'semantic',
-            reason: `semantic_workspace(${wsMatch.workspace.name}, sim=${wsMatch.similarity.toFixed(2)})`,
-          };
+      if (wsMatch && wsMatch.similarity >= 0.56) {
+        const categoryAligned =
+          wsMatch.workspace.category === bestCategory ||
+          wsMatch.workspace.category === ruleResult.category ||
+          (wsMatch.workspace.domains?.includes(context.registrableDomain) ?? false);
+
+        if (categoryAligned || wsMatch.similarity >= 0.65) {
+          const wsConfidence = clampConfidence(0.75 + (wsMatch.similarity - 0.56) * 1.15);
+          if (wsConfidence >= semanticConfidence && wsConfidence > ruleResult.confidence) {
+            return {
+              category: wsMatch.workspace.category,
+              workspaceId: wsMatch.workspace.id,
+              confidence: wsConfidence,
+              source: 'semantic',
+              reason: `semantic_workspace(${wsMatch.workspace.name}, sim=${wsMatch.similarity.toFixed(2)})`,
+            };
+          }
         }
       }
 
