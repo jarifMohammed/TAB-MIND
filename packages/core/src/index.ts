@@ -41,3 +41,14 @@ export {
   type BatchProcessResult,
   type TabEventProcessorOptions,
 } from './services/tab-event-processor.js';
+
+export type { DomainInfo, NormalizedUrlInfo, TabContext } from './domain/context.js';
+export { isTrackingQueryParam, normalizeUrl } from './context/url-normalizer.js';
+export { extractDomainInfo, extractRegistrableDomain } from './context/domain-extractor.js';
+export {
+  extractTitleKeywords,
+  extractUrlKeywords,
+  mergeKeywords,
+  normalizeText,
+} from './context/keyword-extractor.js';
+export { ContextCollector, type ContextCollectorOptions } from './context/context-collector.js';

@@ -39,7 +39,7 @@ describe('mapChromeTabToBrowserTab', () => {
       windowId: 7,
       url: 'https://docs.stripe.com/payments',
       title: 'Stripe Payments',
-      domain: 'docs.stripe.com',
+      domain: 'stripe.com',
       pinned: true,
       active: true,
       restricted: false,

@@ -1,4 +1,4 @@
-import { extractBasicHostname, isRestrictedUrl, type BrowserTab } from '@tabmind/core';
+import { extractRegistrableDomain, isRestrictedUrl, type BrowserTab } from '@tabmind/core';
 
 const UNGROUPED_ID = -1;
 
@@ -19,7 +19,7 @@ export function mapChromeTabToBrowserTab(tab: chrome.tabs.Tab): BrowserTab | nul
   const restricted = isRestrictedUrl(rawUrl);
   const safeUrl = restricted || !rawUrl ? '' : rawUrl;
   const safeTitle = restricted ? '' : (tab.title ?? '');
-  const domain = restricted ? '' : extractBasicHostname(safeUrl);
+  const domain = restricted ? '' : extractRegistrableDomain(safeUrl);
 
   const mapped: BrowserTab = {
     id: tab.id,

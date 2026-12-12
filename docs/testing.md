@@ -6,7 +6,15 @@ TabMind uses **Vitest** configured via `vitest.config.ts` at the repository root
 
 ## Test Layers
 
-### Phase 1 (Current)
+### Phase 2 (Current)
+
+- **Core Context Collection Tests (`packages/core/tests/`):**
+  - `url-normalizer.test.ts`: Tracking parameter removal, meaningful parameter preservation/sorting, default port/slash normalization, SPA `#/` preservation, and unsupported scheme exclusion.
+  - `domain-extractor.test.ts`: Multi-part public suffixes (`.co.uk`, `.com.au`), apex/subdomain correlation (`docs.stripe.com` and `stripe.com`), `www` stripping, and `localhost`/IP handling.
+  - `keyword-extractor.test.ts`: Unicode NFKC normalization, camelCase/snake/kebab splitting, stopword filtering, UUID/hash stripping, and title+URL keyword merging.
+  - `context-collector.test.ts`: End-to-end `TabContext` collection, cache hits across tracking param variants, mutable metadata rebinding, LRU eviction, and restricted URL handling.
+- **Extension Integration & Phase 1 Tests (`apps/chrome-extension/tests/`):**
+  - Updated `chrome-adapter.test.ts` verifying `BrowserTab.domain` uses public-suffix registrable domains (`stripe.com`).
 
 - **Core Domain & Service Tests (`packages/core/tests/`):**
   - Restricted URL detection and basic hostname extraction (`events.test.ts`).

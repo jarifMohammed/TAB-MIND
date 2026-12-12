@@ -36,3 +36,18 @@
 - **Context:** Chrome Manifest V3 service workers can suspend when idle and fire rapid bursts of `tabs.onUpdated` events during page loads.
 - **Decision:** Attach Chrome listeners synchronously at worker top-level evaluation, coalesce/debounce bursts in `TabEventProcessor` (150ms default window), compare incoming snapshots for idempotency, and reconstruct live state via `InitializationService` + `ChromeTabStateStore` (`chrome.storage.local`) rather than relying on permanent in-memory state.
 - **Consequences:** Prevents redundant processing, survives worker suspension/restart cleanly, and decouples future classification/grouping from raw Chrome event callbacks.
+
+## ADR-006: Public Suffix Domain Parsing via `tldts`
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Splitting hostnames on the last two dot-separated segments misclassifies multi-part public suffixes (such as `bbc.co.uk` → `co.uk`) and breaks subdomain grouping.
+- **Decision:** Add `tldts` (`MIT`, TypeScript-native, `tldts-core` only) to `@tabmind/core` for Mozilla Public Suffix List parsing inside `extractDomainInfo` / `extractRegistrableDomain`, with `allowPrivateDomains: false` and explicit `localhost`/IP handling.
+- **Alternatives Considered:** Maintaining a custom hard-coded suffix list or naive `split('.').slice(-2)`. Rejected because custom lists drift and naive splitting fails on `.co.uk`, `.com.au`, etc.
+- **Consequences:** Adds ~1 runtime dependency (`tldts` + `tldts-core`) inside `@tabmind/core` while keeping `@tabmind/core` 100% browser- and DOM-independent.
+
+## ADR-007: Allow-Preservation URL Normalization & Bounded Context Cache
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Tracking query parameters (`utm_*`, `fbclid`, `gclid`) create artificial URL differences, whereas blindly stripping all query strings or hashes destroys task context (such as YouTube `?v=`, search `?q=`, or SPA `#/` routes).
+- **Decision:** Strip a curated blocklist of tracking/attribution parameters while preserving and sorting all other query parameters, preserving SPA `#/` hash routes, and caching computed `TabContext` in a bounded 500-entry LRU `Map` keyed by normalized URL and normalized title.
+- **Consequences:** Related tabs remain distinguishable by task parameters while avoiding redundant text/URL processing and unbounded memory growth.

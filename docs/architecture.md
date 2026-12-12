@@ -34,15 +34,11 @@ TabMind follows **Hexagonal Architecture (Ports and Adapters)** to keep browser-
 1. **TypeScript**: `packages/core/tsconfig.json` sets `"types": []` and uses only `"ES2022"` in `lib`.
 2. **ESLint**: `eslint.config.mjs` applies `no-restricted-globals: ["error", "chrome", "window", "document"]` to `packages/core/**/*.ts`.
 
-## Current Phase 1 Scope
+## Current Phase 2 Scope
 
-In Phase 1, the extension integrates with Chrome's tab and lifecycle APIs while preserving strict hexagonal boundaries:
+In Phase 2, browser-independent context extraction lives inside `@tabmind/core` (`packages/core/src/context/`):
 
-- **Core Ports (`packages/core/src/ports/`):** `BrowserAdapter`, `TabStateStore`, `CoreLogger`.
-- **Core Services (`packages/core/src/services/`):**
-  - `InitializationService`: Reconstructs and reconciles live browser tabs against persisted `TabStateSnapshot` on startup, install, or worker wake-up.
-  - `TabEventProcessor`: Debounces, coalesces, and idempotently batches tab/window events before persistence.
-- **Chrome Adapters (`apps/chrome-extension/src/`):**
-  - `ChromeBrowserAdapter` & `mapChromeTabToBrowserTab`: Safely map Chrome tabs, including `pendingUrl`, missing URLs, and restricted schemes (`chrome://`, `about:`, `devtools://`, etc.).
-  - `ChromeTabStateStore`: Persists validated tab snapshots in `chrome.storage.local` to survive MV3 service worker suspension.
-  - `registerBrowserEventHandlers`: Synchronously attaches `runtime.onInstalled`, `runtime.onStartup`, `tabs.onCreated`, `tabs.onUpdated`, `tabs.onActivated`, `tabs.onRemoved`, and `windows.onFocusChanged` at worker top-level evaluation.
+- **`url-normalizer.ts` (`normalizeUrl`):** Canonicalizes HTTP/HTTPS URLs, strips default ports and marketing/tracking query parameters (`utm_*`, `fbclid`, `gclid`, `si`, etc.) while preserving meaningful paths, query params, and SPA `#/` routes, and excludes unsupported schemes.
+- **`domain-extractor.ts` (`extractDomainInfo`, `extractRegistrableDomain`):** Uses Mozilla Public Suffix List parsing via `tldts` so multi-part suffixes (`.co.uk`, `.com.au`) and subdomains (`docs.stripe.com` → `stripe.com`) resolve accurately.
+- **`keyword-extractor.ts`:** Applies Unicode NFKC normalization, camelCase/kebab/snake splitting, stopword filtering, and ID/hash stripping across titles and URL path segments.
+- **`context-collector.ts` (`ContextCollector`):** Produces `TabContext` records with bounded LRU caching (default 500 entries) and integrates into the extension's `TabEventProcessor` batch hook without logging sensitive browsing metadata.

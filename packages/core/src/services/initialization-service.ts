@@ -1,4 +1,5 @@
-import { extractBasicHostname, isRestrictedUrl } from '../domain/events.js';
+import { extractRegistrableDomain } from '../context/domain-extractor.js';
+import { isRestrictedUrl } from '../domain/events.js';
 import type { BrowserTab } from '../domain/models.js';
 import type { BrowserAdapter } from '../ports/browser-adapter.js';
 import type { CoreLogger } from '../ports/logger.js';
@@ -12,7 +13,7 @@ import {
 export function toTrackedTabRecord(tab: BrowserTab, now: number): TrackedTabRecord {
   const restricted = tab.restricted ?? isRestrictedUrl(tab.url);
   const safeUrl = restricted ? '' : tab.url;
-  const safeDomain = restricted ? '' : tab.domain || extractBasicHostname(safeUrl);
+  const safeDomain = restricted ? '' : tab.domain || extractRegistrableDomain(safeUrl);
 
   const record: TrackedTabRecord = {
     id: tab.id,
