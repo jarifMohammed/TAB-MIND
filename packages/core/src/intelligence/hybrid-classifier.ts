@@ -44,12 +44,12 @@ const DEFAULT_CATEGORY_PROTOTYPES: readonly CategoryPrototype[] = [
   {
     category: CLASSIFICATION_CATEGORIES.EDUCATION,
     description:
-      'Online course, video lessons, training academy, curriculum syllabus, enroll in course, certification module',
+      'Online course syllabus, academic curriculum, academy training portal, enroll in course, certification module',
   },
   {
     category: CLASSIFICATION_CATEGORIES.EDUCATION,
     description:
-      'Programming tutorial, university lecture notes, interactive learning platform, workshop exercises, study guide',
+      'University lecture notes, bootcamp lesson, interactive learning platform, workshop exercises, study guide',
   },
   // Career
   {
@@ -229,8 +229,8 @@ export class HybridClassifier implements Classifier {
         );
       }
 
-      if (wsMatch && wsMatch.similarity >= 0.3) {
-        const wsConfidence = clampConfidence(0.68 + (wsMatch.similarity - 0.3) * 1.15);
+      if (wsMatch && wsMatch.similarity >= 0.48) {
+        const wsConfidence = clampConfidence(0.75 + (wsMatch.similarity - 0.48) * 1.15);
         if (wsConfidence >= semanticConfidence && wsConfidence > ruleResult.confidence) {
           return {
             category: wsMatch.workspace.category,

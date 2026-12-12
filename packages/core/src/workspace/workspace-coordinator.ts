@@ -498,9 +498,12 @@ export class WorkspaceCoordinator {
       // before running hybrid semantic classification (unless excluded or pinned).
       let enrichedTab = tab;
       const rulePreview = this.ruleClassifier.classifyContext(context, hints);
+      const isYouTubeFeedPage =
+        context.registrableDomain === 'youtube.com' && !context.normalizedUrl.includes('/watch');
       const shouldInspectSnippet =
         rulePreview.confidence < preferences.minimumConfidence &&
         !tab.pinned &&
+        !isYouTubeFeedPage &&
         !isDomainExcluded(
           context.hostname,
           context.registrableDomain,

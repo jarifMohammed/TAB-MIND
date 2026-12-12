@@ -129,6 +129,30 @@ describe('v0.2 Real-world URLs, Page Snippets, Opener Inheritance & HybridClassi
     expect(careerWs?.tabIds).toEqual([10, 11]);
   });
 
+  it('classifies singular /career paths (bjitgroup.com/career) as Career and does not pull YouTube Home into Courses', async () => {
+    const classifier = new RuleClassifier();
+    const bjit = await classifier.classify(
+      makeTab(20, 'https://bjitgroup.com/career', 'BJIT Group — Watch Company Highlights Video'),
+    );
+    expect(bjit.category).toBe(CLASSIFICATION_CATEGORIES.CAREER);
+    expect(bjit.confidence).toBeGreaterThanOrEqual(0.85);
+
+    const engine = new WorkspaceEngine({ now: () => 300 });
+    const state = createEmptyWorkspaceState(300);
+    await engine.processTabs(
+      [
+        makeTab(21, 'https://academy.amd.com/#:cs166340', 'AMD Academy'),
+        makeTab(22, 'https://www.youtube.com/', 'YouTube', { openerTabId: 21 }),
+      ],
+      state,
+      DEFAULT_USER_PREFERENCES,
+    );
+
+    const coursesWs = Object.values(state.workspaces).find((w) => w.name === 'Courses');
+    expect(coursesWs?.tabIds).toEqual([21]);
+    expect(state.assignments[22]).toBeUndefined();
+  });
+
   it('uses EmbeddingProvider + pageSnippet for unclear tabs while short-circuiting confident rules', async () => {
     const careerVec = [1, 0, 0, 0];
     const otherVec = [0, 1, 0, 0];

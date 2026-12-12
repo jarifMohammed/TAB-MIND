@@ -290,7 +290,9 @@ export interface SubdomainPatternRule {
  */
 export const DEFAULT_SUBDOMAIN_RULES: readonly SubdomainPatternRule[] = [
   { subdomain: 'jobs', category: C.CAREER, weight: 0.86 },
+  { subdomain: 'job', category: C.CAREER, weight: 0.86 },
   { subdomain: 'careers', category: C.CAREER, weight: 0.86 },
+  { subdomain: 'career', category: C.CAREER, weight: 0.86 },
   { subdomain: 'academy', category: C.EDUCATION, weight: 0.86 },
   { subdomain: 'courses', category: C.EDUCATION, weight: 0.86 },
   { subdomain: 'learn', category: C.EDUCATION, weight: 0.82 },
@@ -318,7 +320,9 @@ export const DEFAULT_PATH_RULES: readonly PathPatternRule[] = [
   { pathPrefix: '/course', category: C.EDUCATION, weight: 0.82 },
   { pathPrefix: '/lessons', category: C.EDUCATION, weight: 0.76 },
   { pathPrefix: '/jobs', category: C.CAREER, weight: 0.86 },
+  { pathPrefix: '/job', category: C.CAREER, weight: 0.82 },
   { pathPrefix: '/careers', category: C.CAREER, weight: 0.86 },
+  { pathPrefix: '/career', category: C.CAREER, weight: 0.86 },
   { pathPrefix: '/checkout', category: C.SHOPPING, weight: 0.76 },
   { pathPrefix: '/cart', category: C.SHOPPING, weight: 0.76 },
 ];
@@ -480,7 +484,7 @@ export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
       'employment',
       'cv',
     ],
-    pathHints: ['jobs', 'careers', 'apply', 'hiring', 'positions'],
+    pathHints: ['jobs', 'job', 'careers', 'career', 'apply', 'hiring', 'positions'],
   },
   {
     category: C.SHOPPING,

@@ -132,7 +132,8 @@ export class WorkspaceEngine {
       );
 
       if (!evaluation.allowed) {
-        // Inherit opener tab's workspace for ambiguous child pages (e.g. an Airtable job application form)
+        // Inherit opener tab's workspace only for completely uncategorized child pages
+        // (e.g. an Airtable job application form), never overriding tabs with their own platform identity.
         const canInheritFromOpener =
           preferences.automaticGrouping &&
           context.supported &&
@@ -143,7 +144,8 @@ export class WorkspaceEngine {
             preferences.excludedDomains,
           ) &&
           !existingAssignment &&
-          classification.confidence < 0.6 &&
+          classification.category === CLASSIFICATION_CATEGORIES.UNCATEGORIZED &&
+          classification.confidence === 0 &&
           tab.openerTabId !== undefined;
 
         if (canInheritFromOpener && tab.openerTabId !== undefined) {
