@@ -53,7 +53,7 @@ describe('Chrome Extension Manifest V3', () => {
     }
   });
 
-  it('requests zero unnecessary permissions in Phase 0', () => {
-    expect(manifest.permissions ?? []).toEqual([]);
+  it('requests only minimal Phase 1 permissions (tabs and storage)', () => {
+    expect(manifest.permissions ?? []).toEqual(['tabs', 'storage']);
   });
 });

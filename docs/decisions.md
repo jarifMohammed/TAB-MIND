@@ -23,9 +23,16 @@
 - **Decision:** Enable strict TypeScript compiler flags (`strict`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`) in `tsconfig.base.json`, omit `chrome` and `DOM` types from `packages/core/tsconfig.json`, and configure ESLint `no-restricted-globals` on `packages/core`.
 - **Consequences:** Any accidental usage of `chrome`, `window`, or `document` in `@tabmind/core` fails both `npm run typecheck` and `npm run lint`.
 
-## ADR-004: Minimal Permissions in Phase 0 Manifest V3
+## ADR-004: Minimal Permissions Strategy Across Phases
 
-- **Status:** Accepted (Phase 0)
-- **Context:** TabMind follows privacy by design and minimal Chrome permissions.
-- **Decision:** Omit `tabs`, `tabGroups`, and `storage` permissions in Phase 0 while the extension is an empty shell. Permissions will be added incrementally only in the phases that require them.
-- **Consequences:** Keeps the initial extension footprint minimal and verifiable in `chrome://extensions`.
+- **Status:** Updated (Phase 1)
+- **Context:** TabMind follows privacy by design and minimal Chrome permissions. Phase 1 requires reading tab URLs/titles during `tabs.query` and `tabs.onUpdated` as well as persisting tracked tab state across MV3 service worker suspension.
+- **Decision:** Request only `["tabs", "storage"]` in Phase 1 `manifest.json` (up from `[]` in Phase 0), and query active window focus via `chrome.tabs.query` + `chrome.windows.onFocusChanged` rather than adding extra permissions. `tabGroups` remains deferred until Phase 5.
+- **Consequences:** Keeps permissions minimal while enabling reliable tab event tracking and state persistence.
+
+## ADR-005: Debounced, Coalescing Event Processor & Storage-Backed Worker Reconstruction
+
+- **Status:** Accepted (Phase 1)
+- **Context:** Chrome Manifest V3 service workers can suspend when idle and fire rapid bursts of `tabs.onUpdated` events during page loads.
+- **Decision:** Attach Chrome listeners synchronously at worker top-level evaluation, coalesce/debounce bursts in `TabEventProcessor` (150ms default window), compare incoming snapshots for idempotency, and reconstruct live state via `InitializationService` + `ChromeTabStateStore` (`chrome.storage.local`) rather than relying on permanent in-memory state.
+- **Consequences:** Prevents redundant processing, survives worker suspension/restart cleanly, and decouples future classification/grouping from raw Chrome event callbacks.

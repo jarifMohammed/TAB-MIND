@@ -2,8 +2,8 @@
 
 | Phase       | Scope                                                                                                                    | Status                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
-| **Phase 0** | Environment, repository, TypeScript, React, Vite MV3 multi-entry build, ESLint/Prettier, Vitest, Manifest V3 shell, docs | **Completed (Pending Review)** |
-| **Phase 1** | Browser Integration (Chrome adapter, debounced/idempotent tab & runtime listeners)                                       | Pending                        |
+| **Phase 0** | Environment, repository, TypeScript, React, Vite MV3 multi-entry build, ESLint/Prettier, Vitest, Manifest V3 shell, docs | **Completed**                  |
+| **Phase 1** | Browser Integration (Chrome adapter, debounced/idempotent tab & runtime listeners, SW state reconstruction)              | **Completed (Pending Review)** |
 | **Phase 2** | Context Collection (URL normalization, public-suffix domain parsing, keyword extraction)                                 | Pending                        |
 | **Phase 3** | Rule-Based Classification Engine (multi-signal scoring & confidence policy)                                              | Pending                        |
 | **Phase 4** | Workspace Engine (matching, grouping policy, hysteresis stability)                                                       | Pending                        |

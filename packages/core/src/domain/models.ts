@@ -13,6 +13,9 @@ export interface BrowserTab {
   createdAt?: number;
   pinned: boolean;
   existingGroupId?: number;
+  windowId?: number;
+  active?: boolean;
+  restricted?: boolean;
 }
 
 export interface Workspace {

@@ -2,7 +2,7 @@
 
 **Local-first, context-aware Chrome extension (Manifest V3) that automatically organizes browser tabs into meaningful task-level groups.**
 
-> Current Status: **Phase 0 — Environment and Project Initialization** (loadable empty Manifest V3 extension shell).
+> Current Status: **Phase 1 — Browser Integration** (Chrome tab/window/lifecycle listeners, debounced event batching, and storage-backed service worker state reconstruction).
 
 ## Overview
 

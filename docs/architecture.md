@@ -34,6 +34,15 @@ TabMind follows **Hexagonal Architecture (Ports and Adapters)** to keep browser-
 1. **TypeScript**: `packages/core/tsconfig.json` sets `"types": []` and uses only `"ES2022"` in `lib`.
 2. **ESLint**: `eslint.config.mjs` applies `no-restricted-globals: ["error", "chrome", "window", "document"]` to `packages/core/**/*.ts`.
 
-## Current Phase 0 Scope
+## Current Phase 1 Scope
 
-In Phase 0, only the workspace boundaries, shared domain types (`packages/core`), MV3 service worker shell, React popup shell, and multi-entry Vite build pipeline exist. Browser event listeners, context extraction, classification, workspace grouping, and persistence will be added incrementally in Phases 1–6.
+In Phase 1, the extension integrates with Chrome's tab and lifecycle APIs while preserving strict hexagonal boundaries:
+
+- **Core Ports (`packages/core/src/ports/`):** `BrowserAdapter`, `TabStateStore`, `CoreLogger`.
+- **Core Services (`packages/core/src/services/`):**
+  - `InitializationService`: Reconstructs and reconciles live browser tabs against persisted `TabStateSnapshot` on startup, install, or worker wake-up.
+  - `TabEventProcessor`: Debounces, coalesces, and idempotently batches tab/window events before persistence.
+- **Chrome Adapters (`apps/chrome-extension/src/`):**
+  - `ChromeBrowserAdapter` & `mapChromeTabToBrowserTab`: Safely map Chrome tabs, including `pendingUrl`, missing URLs, and restricted schemes (`chrome://`, `about:`, `devtools://`, etc.).
+  - `ChromeTabStateStore`: Persists validated tab snapshots in `chrome.storage.local` to survive MV3 service worker suspension.
+  - `registerBrowserEventHandlers`: Synchronously attaches `runtime.onInstalled`, `runtime.onStartup`, `tabs.onCreated`, `tabs.onUpdated`, `tabs.onActivated`, `tabs.onRemoved`, and `windows.onFocusChanged` at worker top-level evaluation.

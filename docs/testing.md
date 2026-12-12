@@ -6,13 +6,17 @@ TabMind uses **Vitest** configured via `vitest.config.ts` at the repository root
 
 ## Test Layers
 
-### Phase 0 (Current)
+### Phase 1 (Current)
 
-- **Core Domain Tests (`packages/core/tests/`):** Verify exported domain defaults and metadata constants.
-- **Extension Configuration & Manifest Tests (`apps/chrome-extension/tests/`):**
-  - Validate `public/manifest.json` conforms to Chrome Manifest V3 schema requirements (`manifest_version === 3`, valid entry paths, existing icon assets).
-  - Verify shared logger and constants modules.
-- **Build Artifact Verification:** Confirm `npm run build` produces `dist/manifest.json`, `dist/popup.html`, `dist/background/service-worker.js`, popup JS/CSS assets, and PNG icons.
+- **Core Domain & Service Tests (`packages/core/tests/`):**
+  - Restricted URL detection and basic hostname extraction (`events.test.ts`).
+  - `InitializationService` live-tab reconciliation, stale tab cleanup, and concurrent-call deduplication (`initialization.test.ts`).
+  - `TabEventProcessor` debouncing, coalescing, removal precedence, idempotency, window-scoped activation, and privacy-safe logging (`tab-event-processor.test.ts`).
+- **Extension Adapter & Handler Tests (`apps/chrome-extension/tests/`):**
+  - Manifest V3 structure, icon validation, and Phase 1 minimal permissions (`manifest.test.ts`).
+  - `ChromeBrowserAdapter` and `mapChromeTabToBrowserTab` mapping for `pendingUrl`, restricted schemes, missing IDs, and `groupId` (`chrome-adapter.test.ts`).
+  - `ChromeTabStateStore` persistence and corrupted-schema recovery (`chrome-tab-state-store.test.ts`).
+  - `registerBrowserEventHandlers` listener registration, noise filtering, and disposal (`event-handler.test.ts`).
 
 ### Planned Test Layers (Phases 1–8)
 
