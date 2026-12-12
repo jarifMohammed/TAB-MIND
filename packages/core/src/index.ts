@@ -99,6 +99,7 @@ export {
 export {
   CHROME_GROUP_COLORS,
   createEmptyWorkspaceState,
+  CURRENT_CLASSIFIER_VERSION,
   type AssignmentSource,
   type CachedClassificationEntry,
   type PendingReassignment,

@@ -53,22 +53,28 @@ export interface CachedClassificationEntry {
   updatedAt: number;
 }
 
+export const CURRENT_CLASSIFIER_VERSION = 2;
+
 export interface PersistedWorkspaceState {
   schemaVersion: 1;
+  classifierVersion?: number;
   workspaces: Record<string, Workspace>;
   assignments: Record<number, TabAssignment>;
   groupBindings: WorkspaceGroupBinding[];
   classificationCache: Record<string, CachedClassificationEntry>;
+  userUngroupedUrls?: Record<number, string>;
   updatedAt: number;
 }
 
 export function createEmptyWorkspaceState(now = 0): PersistedWorkspaceState {
   return {
     schemaVersion: 1,
+    classifierVersion: CURRENT_CLASSIFIER_VERSION,
     workspaces: {},
     assignments: {},
     groupBindings: [],
     classificationCache: {},
+    userUngroupedUrls: {},
     updatedAt: now,
   };
 }

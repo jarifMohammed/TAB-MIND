@@ -464,4 +464,106 @@ describe('Phase 8 Integration & Reliability Scenarios', () => {
     await coordinator.reorganizeAllOpenTabs();
     expect(sim.tabs.get(3)?.existingGroupId).toBeDefined();
   });
+
+  it('auto-migrates stale v1 cache/assignments on update and respects manual Chrome drag-out ungrouping', async () => {
+    const sim = new FakeChromeSimulator();
+    const persistence = createMemoryPersistence();
+    const coordinator = new WorkspaceCoordinator(
+      sim,
+      persistence.workspaceStore,
+      persistence.preferencesStore,
+      createSilentLogger(),
+    );
+
+    // Seed stale v1 state where https://www.amd.com/en.html was wrongly cached/assigned to Career
+    sim.groups.set(500, {
+      id: 500,
+      windowId: 1,
+      title: 'Career',
+      color: 'green',
+      collapsed: false,
+    });
+    sim.openTab(1, 'https://bjitgroup.com/career', 'BJIT Career', { groupId: 500 });
+    sim.openTab(2, 'https://www.amd.com/en.html', 'AMD | together we advance_AI', { groupId: 500 });
+
+    await persistence.workspaceStore.saveState({
+      schemaVersion: 1,
+      classifierVersion: 1,
+      workspaces: {
+        ws_career: {
+          id: 'ws_career',
+          name: 'Career',
+          category: 'Career',
+          tabIds: [1, 2],
+          keywords: ['amd', 'solutions', 'career'],
+          domains: ['bjitgroup.com', 'amd.com'],
+          createdAt: 10,
+          updatedAt: 10,
+          color: 'green',
+          manuallyManaged: false,
+        },
+      },
+      assignments: {
+        1: {
+          tabId: 1,
+          workspaceId: 'ws_career',
+          category: 'Career',
+          confidence: 0.9,
+          source: 'auto',
+          assignedAt: 10,
+          updatedAt: 10,
+        },
+        2: {
+          tabId: 2,
+          workspaceId: 'ws_career',
+          category: 'Career',
+          confidence: 0.88,
+          source: 'auto',
+          assignedAt: 10,
+          updatedAt: 10,
+        },
+      },
+      groupBindings: [
+        {
+          workspaceId: 'ws_career',
+          windowId: 1,
+          chromeGroupId: 500,
+          title: 'Career',
+          color: 'green',
+          updatedAt: 10,
+        },
+      ],
+      classificationCache: {
+        'https://www.amd.com/en.html\u0000amd | together we advance_ai': {
+          key: 'https://www.amd.com/en.html\u0000amd | together we advance_ai',
+          category: 'Career',
+          confidence: 0.9,
+          updatedAt: 10,
+        },
+      },
+      updatedAt: 10,
+    });
+
+    // Running reorganizeAllOpenTabs (e.g. via onInstalled update) heals state with zero manual steps
+    await coordinator.reorganizeAllOpenTabs({ force: false });
+    expect(sim.tabs.get(1)?.existingGroupId).toBeDefined();
+    expect(sim.tabs.get(2)?.existingGroupId).toBeUndefined();
+
+    // If user manually drags tab 1 out of its Chrome group, automatic processing must not snap it back
+    const tab1 = sim.tabs.get(1);
+    if (tab1) {
+      Reflect.deleteProperty(tab1, 'existingGroupId');
+    }
+    await coordinator.markTabManuallyUngrouped(1, 'https://bjitgroup.com/career');
+    await coordinator.processChangedTabs([1]);
+    expect(sim.tabs.get(1)?.existingGroupId).toBeUndefined();
+
+    // Navigating the same tab to a new URL resumes automatic grouping
+    if (tab1) {
+      tab1.url = 'https://github.com/acme/repo';
+      tab1.title = 'acme/repo';
+    }
+    await coordinator.processChangedTabs([1]);
+    expect(sim.tabs.get(1)?.existingGroupId).toBeDefined();
+  });
 });

@@ -159,6 +159,8 @@ describe('registerBrowserEventHandlers', () => {
 
     const handleGroupUpdated = vi.fn().mockResolvedValue(undefined);
     const handleGroupRemoved = vi.fn().mockResolvedValue(undefined);
+    const reorganizeAllOpenTabs = vi.fn().mockResolvedValue(undefined);
+    const markTabManuallyUngrouped = vi.fn().mockResolvedValue(undefined);
     const getSnapshot = vi.fn().mockResolvedValue({
       preferences: { automaticGrouping: true },
       workspaces: [],
@@ -176,17 +178,34 @@ describe('registerBrowserEventHandlers', () => {
       coordinator: {
         handleGroupUpdated,
         handleGroupRemoved,
+        reorganizeAllOpenTabs,
+        markTabManuallyUngrouped,
         getSnapshot,
         reconcileOnStartup: vi.fn().mockResolvedValue(undefined),
       } as unknown as WorkspaceCoordinator,
       browserAdapter: {
-        isTabMoveSuppressed: vi.fn().mockReturnValue(true),
+        isTabMoveSuppressed: vi.fn().mockImplementation((id: number) => id === 5),
         isGroupUpdateSuppressed: vi.fn().mockImplementation((id: number) => id === 99),
       } as unknown as ChromeBrowserAdapter,
     });
 
+    // Update install automatically reconciles and reorganizes open tabs without manual intervention
+    onInstalled.emit({ reason: 'update', previousVersion: '0.1.0' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reorganizeAllOpenTabs).toHaveBeenCalledWith({ force: false });
+
     // Suppressed tab groupId echo should not enqueue
     onUpdated.emit(5, { groupId: 10 }, makeChromeTab({ id: 5, url: 'https://github.com' }));
+    expect(enqueue).not.toHaveBeenCalled();
+
+    // Unsuppressed user drag-out (groupId: -1) records manual ungroup instead of re-enqueueing
+    onUpdated.emit(
+      6,
+      { groupId: -1 },
+      makeChromeTab({ id: 6, url: 'https://www.amd.com/en.html', groupId: -1 }),
+    );
+    expect(markTabManuallyUngrouped).toHaveBeenCalledWith(6, 'https://www.amd.com/en.html');
     expect(enqueue).not.toHaveBeenCalled();
 
     // Suppressed group update should not call coordinator; unsuppressed one should

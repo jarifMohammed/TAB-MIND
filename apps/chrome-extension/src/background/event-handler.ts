@@ -88,7 +88,16 @@ export function registerBrowserEventHandlers(deps: EventHandlerDeps): () => void
     logger.info(`runtime_installed reason=${details.reason}`);
     void initializationService
       .initialize(`installed:${details.reason}`)
-      .then(() => coordinator?.reconcileOnStartup())
+      .then(async () => {
+        if (!coordinator) {
+          return;
+        }
+        if (details.reason === 'update' || details.reason === 'install') {
+          await coordinator.reorganizeAllOpenTabs({ force: false });
+        } else {
+          await coordinator.reconcileOnStartup();
+        }
+      })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Unknown initialization error';
         logger.error(`init_failed reason=installed error=${msg}`);
@@ -134,6 +143,15 @@ export function registerBrowserEventHandlers(deps: EventHandlerDeps): () => void
       changeInfo.status === undefined &&
       changeInfo.pinned === undefined;
     if (isGroupOnlyChange && browserAdapter?.isTabMoveSuppressed(tabId)) {
+      return;
+    }
+
+    if (isGroupOnlyChange && changeInfo.groupId === -1 && coordinator) {
+      const targetUrl = tab.url ?? tab.pendingUrl;
+      void coordinator.markTabManuallyUngrouped(tabId, targetUrl).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Unknown manual ungroup error';
+        logger.error(`manual_ungroup_failed error=${msg}`);
+      });
       return;
     }
 

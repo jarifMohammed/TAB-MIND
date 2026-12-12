@@ -94,6 +94,7 @@ export function validateWorkspaceState(raw: unknown): PersistedWorkspaceState | 
   }
 
   const state = createEmptyWorkspaceState(typeof raw.updatedAt === 'number' ? raw.updatedAt : 0);
+  state.classifierVersion = typeof raw.classifierVersion === 'number' ? raw.classifierVersion : 1;
 
   if (isRecord(raw.workspaces)) {
     for (const [id, entry] of Object.entries(raw.workspaces)) {
@@ -125,6 +126,17 @@ export function validateWorkspaceState(raw: unknown): PersistedWorkspaceState | 
         state.classificationCache[key] = entry;
       }
     }
+  }
+
+  if (isRecord(raw.userUngroupedUrls)) {
+    const restored: Record<number, string> = {};
+    for (const [tabIdStr, url] of Object.entries(raw.userUngroupedUrls)) {
+      const tabId = Number(tabIdStr);
+      if (Number.isInteger(tabId) && tabId >= 0 && typeof url === 'string' && url.length > 0) {
+        restored[tabId] = url;
+      }
+    }
+    state.userUngroupedUrls = restored;
   }
 
   return state;

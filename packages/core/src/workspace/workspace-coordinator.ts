@@ -9,6 +9,7 @@ import { GroupReconciler } from './group-reconciler.js';
 import { isDomainExcluded } from './grouping-policy.js';
 import {
   createEmptyWorkspaceState,
+  CURRENT_CLASSIFIER_VERSION,
   type PersistedWorkspaceState,
   type TabGroupColor,
 } from './types.js';
@@ -92,12 +93,20 @@ export class WorkspaceCoordinator {
 
   reconcileOnStartup(): Promise<void> {
     return this.enqueueExclusive(async () => {
-      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+      const [preferences, state, initialTabs, initialGroups] = await Promise.all([
         this.preferencesStore.loadPreferences(),
         this.stateStore.loadState(),
         this.browserAdapter.getTabs(),
         this.browserAdapter.getGroups(),
       ]);
+
+      const migration = await this.migrateClassifierStateIfNeeded(
+        state,
+        initialTabs,
+        initialGroups,
+      );
+      const liveTabs = migration.liveTabs;
+      const liveGroups = migration.liveGroups;
 
       const reconciled = this.groupReconciler.reconcileWithBrowser(
         state,
@@ -105,8 +114,9 @@ export class WorkspaceCoordinator {
         liveGroups,
         preferences,
       );
+      const prunedOverrides = this.pruneUserUngroupedUrls(state, liveTabs);
 
-      if (reconciled.mutated) {
+      if (migration.mutated || reconciled.mutated || prunedOverrides) {
         await this.stateStore.saveState(state);
       }
     });
@@ -114,12 +124,20 @@ export class WorkspaceCoordinator {
 
   processChangedTabs(tabIds: readonly number[]): Promise<void> {
     return this.enqueueExclusive(async () => {
-      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+      const [preferences, state, initialTabs, initialGroups] = await Promise.all([
         this.preferencesStore.loadPreferences(),
         this.stateStore.loadState(),
         this.browserAdapter.getTabs(),
         this.browserAdapter.getGroups(),
       ]);
+
+      const migration = await this.migrateClassifierStateIfNeeded(
+        state,
+        initialTabs,
+        initialGroups,
+      );
+      const liveTabs = migration.liveTabs;
+      const liveGroups = migration.liveGroups;
 
       const reconciled = this.groupReconciler.reconcileWithBrowser(
         state,
@@ -127,9 +145,19 @@ export class WorkspaceCoordinator {
         liveGroups,
         preferences,
       );
+      let stateMutated =
+        migration.mutated || reconciled.mutated || this.pruneUserUngroupedUrls(state, liveTabs);
 
       const targetIdSet = new Set(tabIds);
-      const targetTabs = liveTabs.filter((tab) => targetIdSet.has(tab.id));
+      const rawTargetTabs = liveTabs.filter((tab) => targetIdSet.has(tab.id));
+      const { eligibleTabs: targetTabs, clearedAny } = this.filterAutoGroupEligibleTabs(
+        rawTargetTabs,
+        state,
+        preferences,
+      );
+      if (clearedAny) {
+        stateMutated = true;
+      }
       let engineMutated = false;
 
       if (targetTabs.length > 0 && preferences.automaticGrouping) {
@@ -157,28 +185,50 @@ export class WorkspaceCoordinator {
         }
       }
 
-      if (reconciled.mutated || engineMutated) {
+      if (stateMutated || engineMutated) {
         await this.stateStore.saveState(state);
       }
     });
   }
 
-  reorganizeAllOpenTabs(): Promise<void> {
+  reorganizeAllOpenTabs(options: { force?: boolean } = {}): Promise<void> {
     return this.enqueueExclusive(async () => {
-      const [preferences, state, liveTabs, liveGroups] = await Promise.all([
+      const [preferences, state, initialTabs, initialGroups] = await Promise.all([
         this.preferencesStore.loadPreferences(),
         this.stateStore.loadState(),
         this.browserAdapter.getTabs(),
         this.browserAdapter.getGroups(),
       ]);
 
-      this.groupReconciler.reconcileWithBrowser(state, liveTabs, liveGroups, preferences);
+      const migration = await this.migrateClassifierStateIfNeeded(
+        state,
+        initialTabs,
+        initialGroups,
+      );
+      const liveTabs = migration.liveTabs;
+      const liveGroups = migration.liveGroups;
+
+      const reconciled = this.groupReconciler.reconcileWithBrowser(
+        state,
+        liveTabs,
+        liveGroups,
+        preferences,
+      );
+      const pruned = this.pruneUserUngroupedUrls(state, liveTabs);
+
+      if (options.force === false && !preferences.automaticGrouping) {
+        if (migration.mutated || reconciled.mutated || pruned) {
+          await this.stateStore.saveState(state);
+        }
+        return;
+      }
 
       const effectivePrefs: UserPreferences = {
         ...preferences,
         automaticGrouping: true,
       };
-      const classifiedInputs = await this.classifyWithCache(liveTabs, state, effectivePrefs);
+      const { eligibleTabs } = this.filterAutoGroupEligibleTabs(liveTabs, state, effectivePrefs);
+      const classifiedInputs = await this.classifyWithCache(eligibleTabs, state, effectivePrefs);
       const result = this.workspaceEngine.applyClassifiedTabs(
         classifiedInputs,
         state,
@@ -276,6 +326,9 @@ export class WorkspaceCoordinator {
       }
 
       const context = this.contextCollector.collect(tab);
+      if (state.userUngroupedUrls) {
+        Reflect.deleteProperty(state.userUngroupedUrls, tabId);
+      }
       workspace.manuallyManaged = true;
       const assigned = this.workspaceManager.assignTab(
         state,
@@ -327,11 +380,57 @@ export class WorkspaceCoordinator {
         await this.browserAdapter.ungroupTabs([tabId]);
       }
 
-      const changed = this.workspaceManager.unassignTab(state, tabId, this.now());
+      const timestamp = this.now();
+      let changed = this.workspaceManager.unassignTab(state, tabId, timestamp);
+      if (tab) {
+        const ctx = this.contextCollector.collect(tab);
+        if (ctx.supported) {
+          state.userUngroupedUrls ??= {};
+          state.userUngroupedUrls[tabId] = ctx.normalizedUrl;
+          state.updatedAt = timestamp;
+          changed = true;
+        }
+      }
       if (changed) {
         await this.stateStore.saveState(state);
       }
       return true;
+    });
+  }
+
+  markTabManuallyUngrouped(tabId: number, rawUrl?: string): Promise<void> {
+    return this.enqueueExclusive(async () => {
+      const [state, liveTabs] = await Promise.all([
+        this.stateStore.loadState(),
+        this.browserAdapter.getTabs(),
+      ]);
+
+      const timestamp = this.now();
+      let changed = this.workspaceManager.unassignTab(state, tabId, timestamp);
+      const tab = liveTabs.find((t) => t.id === tabId);
+      const targetUrl = rawUrl ?? tab?.url;
+
+      if (targetUrl) {
+        const ctx = this.contextCollector.collect(
+          tab ?? {
+            id: tabId,
+            url: targetUrl,
+            title: '',
+            domain: '',
+            pinned: false,
+          },
+        );
+        if (ctx.supported) {
+          state.userUngroupedUrls ??= {};
+          state.userUngroupedUrls[tabId] = ctx.normalizedUrl;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        state.updatedAt = timestamp;
+        await this.stateStore.saveState(state);
+      }
     });
   }
 
@@ -582,5 +681,124 @@ export class WorkspaceCoordinator {
       nextCache[entry.key] = entry;
     }
     state.classificationCache = nextCache;
+  }
+
+  private async migrateClassifierStateIfNeeded(
+    state: PersistedWorkspaceState,
+    liveTabs: readonly BrowserTab[],
+    liveGroups: readonly BrowserGroup[],
+  ): Promise<{
+    mutated: boolean;
+    liveTabs: readonly BrowserTab[];
+    liveGroups: readonly BrowserGroup[];
+  }> {
+    if ((state.classifierVersion ?? 1) >= CURRENT_CLASSIFIER_VERSION) {
+      return { mutated: false, liveTabs, liveGroups };
+    }
+
+    const timestamp = this.now();
+    this.contextCollector.clearCache();
+    state.classificationCache = {};
+
+    const autoTabIdsToUngroup: number[] = [];
+    const liveTabById = new Map(liveTabs.map((t) => [t.id, t]));
+
+    for (const [tabIdStr, assignment] of Object.entries(state.assignments)) {
+      if (assignment.source !== 'auto') {
+        continue;
+      }
+      const tabId = Number(tabIdStr);
+      const liveTab = liveTabById.get(tabId);
+      if (liveTab && liveTab.existingGroupId !== undefined) {
+        autoTabIdsToUngroup.push(tabId);
+      }
+      this.workspaceManager.unassignTab(state, tabId, timestamp);
+    }
+
+    for (const ws of Object.values(state.workspaces)) {
+      if (!ws.manuallyManaged) {
+        ws.domains = [];
+        ws.keywords = [];
+        ws.updatedAt = timestamp;
+      }
+    }
+
+    this.workspaceManager.pruneEmptyAutoWorkspaces(state);
+    state.groupBindings = state.groupBindings.filter((b) =>
+      Boolean(state.workspaces[b.workspaceId]),
+    );
+    state.classifierVersion = CURRENT_CLASSIFIER_VERSION;
+    state.updatedAt = timestamp;
+
+    let refreshedTabs = liveTabs;
+    let refreshedGroups = liveGroups;
+    if (autoTabIdsToUngroup.length > 0) {
+      try {
+        await this.browserAdapter.ungroupTabs(autoTabIdsToUngroup);
+        [refreshedTabs, refreshedGroups] = await Promise.all([
+          this.browserAdapter.getTabs(),
+          this.browserAdapter.getGroups(),
+        ]);
+      } catch {
+        // Ignore if a tab closed mid-migration
+      }
+    }
+
+    this.logger.info(
+      `classifier_migrated toVersion=${String(CURRENT_CLASSIFIER_VERSION)} resetTabs=${String(autoTabIdsToUngroup.length)}`,
+    );
+
+    return { mutated: true, liveTabs: refreshedTabs, liveGroups: refreshedGroups };
+  }
+
+  private pruneUserUngroupedUrls(
+    state: PersistedWorkspaceState,
+    liveTabs: readonly BrowserTab[],
+  ): boolean {
+    if (!state.userUngroupedUrls) {
+      return false;
+    }
+    const liveIds = new Set(liveTabs.map((t) => t.id));
+    let mutated = false;
+    for (const tabIdStr of Object.keys(state.userUngroupedUrls)) {
+      const tabId = Number(tabIdStr);
+      if (!liveIds.has(tabId)) {
+        Reflect.deleteProperty(state.userUngroupedUrls, tabId);
+        mutated = true;
+      }
+    }
+    return mutated;
+  }
+
+  private filterAutoGroupEligibleTabs(
+    tabs: readonly BrowserTab[],
+    state: PersistedWorkspaceState,
+    preferences: UserPreferences,
+  ): { eligibleTabs: BrowserTab[]; clearedAny: boolean } {
+    if (!state.userUngroupedUrls) {
+      return { eligibleTabs: [...tabs], clearedAny: false };
+    }
+
+    const eligibleTabs: BrowserTab[] = [];
+    let clearedAny = false;
+
+    for (const tab of tabs) {
+      const ungroupedUrl = state.userUngroupedUrls[tab.id];
+      if (!ungroupedUrl) {
+        eligibleTabs.push(tab);
+        continue;
+      }
+
+      const ctx = this.contextCollector.collect(tab);
+      if (ctx.supported && ctx.normalizedUrl === ungroupedUrl && preferences.preserveManualGroups) {
+        continue;
+      }
+
+      Reflect.deleteProperty(state.userUngroupedUrls, tab.id);
+      clearedAny = true;
+      eligibleTabs.push(tab);
+    }
+
+    return { eligibleTabs, clearedAny };
   }
 }
