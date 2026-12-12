@@ -179,6 +179,41 @@ export class WorkspaceEngine {
           }
         }
 
+        // If tab is already assigned in state but currently ungrouped (or missing binding) in Chrome,
+        // ensure GroupReconciler places it into its workspace's Chrome tab group.
+        if (
+          evaluation.action === 'keep' &&
+          existingAssignment &&
+          existingWorkspace &&
+          context.supported &&
+          !context.pinned &&
+          !isDomainExcluded(
+            context.hostname,
+            context.registrableDomain,
+            preferences.excludedDomains,
+          )
+        ) {
+          const windowId = tab.windowId ?? -1;
+          const binding = state.groupBindings.find(
+            (b) => b.workspaceId === existingWorkspace.id && b.windowId === windowId,
+          );
+          const needsChromeSync =
+            tab.existingGroupId === undefined ||
+            (binding !== undefined &&
+              existingAssignment.source === 'auto' &&
+              tab.existingGroupId !== binding.chromeGroupId);
+
+          if (needsChromeSync) {
+            desiredGroupings.push({
+              tabId: tab.id,
+              windowId,
+              workspaceId: existingWorkspace.id,
+              workspaceName: existingWorkspace.name,
+              color: (existingWorkspace.color as TabGroupColor | undefined) ?? 'blue',
+            });
+          }
+        }
+
         if (existingAssignment && evaluation.nextStreak !== undefined) {
           existingAssignment.pendingReassignment = {
             targetWorkspaceId: targetWorkspace?.id ?? '',

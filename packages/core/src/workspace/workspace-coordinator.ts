@@ -45,6 +45,7 @@ export class WorkspaceCoordinator {
   private readonly workspaceEngine: WorkspaceEngine;
   private readonly groupReconciler: GroupReconciler;
   private readonly workspaceManager: WorkspaceManager;
+  private readonly logger: CoreLogger;
   private readonly now: () => number;
   private mutationQueue: Promise<unknown> = Promise.resolve();
 
@@ -55,6 +56,7 @@ export class WorkspaceCoordinator {
     logger: CoreLogger,
     options: WorkspaceCoordinatorOptions = {},
   ) {
+    this.logger = logger;
     this.now = options.now ?? (() => Date.now());
     this.contextCollector = options.contextCollector ?? new ContextCollector({ now: this.now });
     this.ruleClassifier =
@@ -189,11 +191,18 @@ export class WorkspaceCoordinator {
           this.browserAdapter.getGroups(),
         ]);
         this.groupReconciler.reconcileWithBrowser(state, freshTabs, freshGroups, effectivePrefs);
-        await this.groupReconciler.applyDesiredGroupings(
+        const syncRes = await this.groupReconciler.applyDesiredGroupings(
           result.desiredGroupings,
           state,
           freshTabs,
           freshGroups,
+        );
+        this.logger.info(
+          `reorganize_complete tabs=${String(liveTabs.length)} desired=${String(result.desiredGroupings.length)} created=${String(syncRes.groupsCreated)} moved=${String(syncRes.tabsMoved)}`,
+        );
+      } else {
+        this.logger.info(
+          `reorganize_complete tabs=${String(liveTabs.length)} desired=0 created=0 moved=0`,
         );
       }
 

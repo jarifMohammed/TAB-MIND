@@ -1,11 +1,30 @@
 import type { CoreLogger, EmbeddingProvider } from '@tabmind/core';
 
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
+const INFERENCE_TIMEOUT_MS = 15_000;
 
 interface OffscreenEmbedResponse {
   ok: boolean;
   vectors?: number[][];
   error?: string;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${String(ms)}ms`));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
 }
 
 /**
@@ -27,35 +46,45 @@ export class OffscreenEmbeddingProvider implements EmbeddingProvider {
       return [];
     }
 
-    await this.ensureOffscreenDocument();
+    try {
+      await withTimeout(this.ensureOffscreenDocument(), INFERENCE_TIMEOUT_MS, 'offscreen_create');
 
-    const response: unknown = await chrome.runtime.sendMessage({
-      target: 'offscreen',
-      type: 'EMBED_TEXTS',
-      texts: [...texts],
-    });
+      const response: unknown = await withTimeout(
+        chrome.runtime.sendMessage({
+          target: 'offscreen',
+          type: 'EMBED_TEXTS',
+          texts: [...texts],
+        }),
+        INFERENCE_TIMEOUT_MS,
+        'offscreen_embed',
+      );
 
-    if (
-      typeof response === 'object' &&
-      response !== null &&
-      'ok' in response &&
-      response.ok === true &&
-      'vectors' in response &&
-      Array.isArray(response.vectors)
-    ) {
-      return (response as OffscreenEmbedResponse).vectors ?? [];
+      if (
+        typeof response === 'object' &&
+        response !== null &&
+        'ok' in response &&
+        response.ok === true &&
+        'vectors' in response &&
+        Array.isArray(response.vectors)
+      ) {
+        return (response as OffscreenEmbedResponse).vectors ?? [];
+      }
+
+      const errMsg =
+        typeof response === 'object' &&
+        response !== null &&
+        'error' in response &&
+        typeof response.error === 'string'
+          ? response.error
+          : 'Offscreen embedding response invalid';
+
+      this.logger.warn(`semantic_embed_unavailable reason=${errMsg}`);
+      return [];
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown offscreen error';
+      this.logger.warn(`semantic_embed_failed reason=${msg}`);
+      return [];
     }
-
-    const errMsg =
-      typeof response === 'object' &&
-      response !== null &&
-      'error' in response &&
-      typeof response.error === 'string'
-        ? response.error
-        : 'Offscreen embedding response invalid';
-
-    this.logger.warn(`semantic_embed_unavailable reason=${errMsg}`);
-    return [];
   }
 
   private async ensureOffscreenDocument(): Promise<void> {

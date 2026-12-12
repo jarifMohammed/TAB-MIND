@@ -1,9 +1,22 @@
 import type { BrowserTab, UserPreferences } from '../domain/models.js';
+import { INITIAL_CATEGORIES } from '../intelligence/categories.js';
 import type { BrowserAdapter, BrowserGroup } from '../ports/browser-adapter.js';
 import type { CoreLogger } from '../ports/logger.js';
 import type { PersistedWorkspaceState, TabGroupColor, WorkspaceGroupBinding } from './types.js';
 import type { DesiredTabGrouping } from './workspace-engine.js';
 import { WorkspaceManager } from './workspace-manager.js';
+
+function inferCategoryFromGroupTitle(title: string): string {
+  const lower = title.trim().toLowerCase();
+  if (lower === 'courses' || lower === 'course' || lower === 'learning') {
+    return 'Education';
+  }
+  if (lower === 'careers' || lower === 'jobs') {
+    return 'Career';
+  }
+  const matched = INITIAL_CATEGORIES.find((cat) => cat.toLowerCase() === lower);
+  return matched ?? 'Custom';
+}
 
 export interface GroupSyncResult {
   groupsCreated: number;
@@ -124,7 +137,55 @@ export class GroupReconciler {
       mutated = true;
     }
 
-    // 3. Detect manual tab moves across Chrome groups
+    // 3. Adopt pre-existing Chrome tab groups not yet bound in state so new tabs merge into them
+    const boundChromeGroupIds = new Set(state.groupBindings.map((b) => b.chromeGroupId));
+    for (const liveGroup of liveGroups) {
+      if (boundChromeGroupIds.has(liveGroup.id)) {
+        continue;
+      }
+
+      const trimmedTitle = liveGroup.title.trim();
+      if (!trimmedTitle) {
+        continue;
+      }
+
+      const memberTabs = liveTabs.filter((t) => t.existingGroupId === liveGroup.id);
+      if (memberTabs.length === 0) {
+        continue;
+      }
+
+      const existingWorkspace = Object.values(state.workspaces).find(
+        (w) => w.name.trim().toLowerCase() === trimmedTitle.toLowerCase(),
+      );
+
+      const workspace =
+        existingWorkspace ??
+        this.manager.createWorkspace(
+          state,
+          {
+            name: trimmedTitle,
+            category: inferCategoryFromGroupTitle(trimmedTitle),
+            color: liveGroup.color,
+            manuallyManaged: false,
+            domains: memberTabs.map((t) => t.domain).filter((d) => d.length > 0),
+          },
+          timestamp,
+        );
+
+      this.upsertBinding(state, {
+        workspaceId: workspace.id,
+        windowId: liveGroup.windowId,
+        chromeGroupId: liveGroup.id,
+        title: trimmedTitle,
+        color: liveGroup.color,
+        updatedAt: timestamp,
+      });
+      boundChromeGroupIds.add(liveGroup.id);
+      mutated = true;
+      bindingsReconciled++;
+    }
+
+    // 4. Detect manual tab moves across Chrome groups
     const groupToWorkspace = new Map<number, string>();
     for (const binding of state.groupBindings) {
       groupToWorkspace.set(binding.chromeGroupId, binding.workspaceId);

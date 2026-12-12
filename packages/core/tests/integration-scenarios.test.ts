@@ -422,4 +422,46 @@ describe('Phase 8 Integration & Reliability Scenarios', () => {
       }
     }
   });
+
+  it('adopts pre-existing Chrome tab groups and merges new similar tabs + ungrouped assigned tabs into them', async () => {
+    const sim = new FakeChromeSimulator();
+    const persistence = createMemoryPersistence();
+    const coordinator = new WorkspaceCoordinator(
+      sim,
+      persistence.workspaceStore,
+      persistence.preferencesStore,
+      createSilentLogger(),
+    );
+
+    // Pre-existing Chrome group "Courses" created outside TabMind's current state
+    sim.groups.set(777, {
+      id: 777,
+      windowId: 1,
+      title: 'Courses',
+      color: 'cyan',
+      collapsed: false,
+    });
+    sim.openTab(1, 'https://www.coursera.org/learn/algorithms', 'Algorithms', { groupId: 777 });
+    // New ungrouped course tab + new ungrouped job tab
+    sim.openTab(2, 'https://academy.amd.com/#:cs166340', 'AMD Academy');
+    sim.openTab(
+      3,
+      'https://jobs.ashbyhq.com/workos/5e650527-d8dd-413a-9cfb-d7d68143274b',
+      'WorkOS Role',
+    );
+
+    await coordinator.reorganizeAllOpenTabs();
+
+    // Tab 2 must merge into existing Chrome group 777 ("Courses"), not create a duplicate group
+    expect(sim.tabs.get(2)?.existingGroupId).toBe(777);
+    // Tab 3 must create a new "Career" group
+    const careerGroup = Array.from(sim.groups.values()).find((g) => g.title === 'Career');
+    expect(careerGroup).toBeDefined();
+    expect(sim.tabs.get(3)?.existingGroupId).toBe(careerGroup?.id);
+
+    // Simulate a tab that is still assigned in state but ungrouped in Chrome -> must re-sync on reorganize
+    sim.deleteGroup(careerGroup?.id ?? -1);
+    await coordinator.reorganizeAllOpenTabs();
+    expect(sim.tabs.get(3)?.existingGroupId).toBeDefined();
+  });
 });
