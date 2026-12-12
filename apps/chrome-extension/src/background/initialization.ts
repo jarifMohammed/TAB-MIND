@@ -1,12 +1,14 @@
 import {
   ClassificationService,
   ContextCollector,
+  HybridClassifier,
   InitializationService,
   RuleClassifier,
   TabEventProcessor,
   WorkspaceCoordinator,
 } from '@tabmind/core';
 import { ChromeBrowserAdapter } from '../browser/chrome-adapter.js';
+import { OffscreenEmbeddingProvider } from '../intelligence/offscreen-embedding-provider.js';
 import { APP_NAME, APP_VERSION, CURRENT_PHASE } from '../shared/constants.js';
 import { createLogger } from '../shared/logger.js';
 import { ChromeTabStateStore } from '../storage/chrome-tab-state-store.js';
@@ -30,6 +32,7 @@ export function initializeBackgroundServiceWorker(): BackgroundRuntime {
   const lifecycleLogger = createLogger('ServiceWorker');
   const eventLogger = createLogger('BrowserEvents');
   const engineLogger = createLogger('WorkspaceEngine');
+  const aiLogger = createLogger('SemanticAI');
   const storageLogger = createLogger('Storage');
 
   const browserAdapter = new ChromeBrowserAdapter();
@@ -38,9 +41,15 @@ export function initializeBackgroundServiceWorker(): BackgroundRuntime {
   const preferencesStore = new ChromePreferencesStore(storageLogger);
 
   const contextCollector = new ContextCollector();
-  const classifier = new RuleClassifier({ contextCollector });
+  const ruleClassifier = new RuleClassifier({ contextCollector });
+  const embeddingProvider = new OffscreenEmbeddingProvider(aiLogger);
+  const hybridClassifier = new HybridClassifier({
+    ruleClassifier,
+    embeddingProvider,
+    contextCollector,
+  });
   const classificationService = new ClassificationService({
-    classifier,
+    classifier: hybridClassifier,
     contextCollector,
     logger: engineLogger,
   });
@@ -52,6 +61,7 @@ export function initializeBackgroundServiceWorker(): BackgroundRuntime {
     engineLogger,
     {
       contextCollector,
+      ruleClassifier,
       classificationService,
     },
   );

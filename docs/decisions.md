@@ -72,3 +72,10 @@
 - **Context:** Concurrent Chrome tab events, group events, and popup actions in an MV3 service worker can race on read-modify-write storage cycles.
 - **Decision:** Serialize all workspace state mutations through `WorkspaceCoordinator.enqueueExclusive`, store structured workspace state and classification cache in IndexedDB (`tabmind_db` v1 with schema validation and migrations, plus `chrome.storage.local` fallback), and store `UserPreferences` in `chrome.storage.local`.
 - **Consequences:** Prevents lost updates, survives service worker and browser restarts cleanly, and lets users clear all local workspace data on demand.
+
+## ADR-011: Local Semantic Inference via Offscreen Document + Safe Public Snippet Fallback (v0.2)
+
+- **Status:** Accepted (v0.2)
+- **Context:** Generic domains (e.g., `airtable.com/.../form`) or unlisted platforms (`jobs.ashbyhq.com`, `academy.amd.com`, `master.dev/courses/...`) can lack sufficient literal rule signals in URL/title alone, while MV3 service workers cannot reliably spawn ONNX/WASM worker pools and full-page scraping poses privacy risks.
+- **Decision:** Keep `@tabmind/core` independent behind `EmbeddingProvider` and `HybridClassifier`, run `@huggingface/transformers` (`Xenova/all-MiniLM-L6-v2`, WebGPU with single-threaded WASM fallback using bundled `dist/ort/` assets and `'wasm-unsafe-eval'`) inside a Chrome MV3 Offscreen Document (`offscreen.html`), apply domain-agnostic subdomain/path rules + `openerTabId` workspace inheritance, and read only non-input visible text snippets on demand when deterministic rules fall below the confidence threshold.
+- **Consequences:** Ambiguous tabs are understood semantically 100% locally without leaking form inputs or sending browsing data to remote LLMs, while confident rule matches still execute with zero model overhead.

@@ -67,6 +67,30 @@ export function SettingsSection({
         <span>Preserve manual group overrides</span>
       </label>
 
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={preferences.allowSemanticClassification}
+          disabled={busy}
+          onChange={(e) => {
+            void onUpdatePreferences({ allowSemanticClassification: e.target.checked });
+          }}
+        />
+        <span>Local AI semantic matching (all-MiniLM-L6-v2)</span>
+      </label>
+
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={preferences.allowPageSnippetExtraction !== false}
+          disabled={busy}
+          onChange={(e) => {
+            void onUpdatePreferences({ allowPageSnippetExtraction: e.target.checked });
+          }}
+        />
+        <span>Read visible page snippets for unclear tabs</span>
+      </label>
+
       <div className="excluded-block">
         <label className="field-label" htmlFor="exclude-domain-input">
           Excluded domains

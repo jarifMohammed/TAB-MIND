@@ -45,6 +45,10 @@ function validatePreferences(raw: unknown): UserPreferences | null {
       typeof raw.allowSemanticClassification === 'boolean'
         ? raw.allowSemanticClassification
         : DEFAULT_USER_PREFERENCES.allowSemanticClassification,
+    allowPageSnippetExtraction:
+      typeof raw.allowPageSnippetExtraction === 'boolean'
+        ? raw.allowPageSnippetExtraction
+        : DEFAULT_USER_PREFERENCES.allowPageSnippetExtraction,
     excludedDomains,
   };
 }

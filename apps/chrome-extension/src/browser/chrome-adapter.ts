@@ -1,6 +1,77 @@
-import type { BrowserAdapter, BrowserGroup, BrowserTab, GroupOptions } from '@tabmind/core';
+import {
+  isRestrictedUrl,
+  type BrowserAdapter,
+  type BrowserGroup,
+  type BrowserTab,
+  type GroupOptions,
+} from '@tabmind/core';
 import { mapChromeGroupToBrowserGroup } from './chrome-tab-groups.js';
 import { mapChromeTabToBrowserTab } from './chrome-tabs.js';
+
+/**
+ * Executed in-page via chrome.scripting.executeScript to extract a short,
+ * privacy-safe snippet of public headings, meta descriptions, and visible non-form text.
+ * Explicitly skips inputs, textareas, selects, password fields, and contenteditable elements.
+ */
+function readPublicPageSnippet(): string {
+  const parts: string[] = [];
+
+  const metaDesc =
+    document.querySelector('meta[name="description"]')?.getAttribute('content') ??
+    document.querySelector('meta[property="og:description"]')?.getAttribute('content');
+  if (metaDesc && metaDesc.trim()) {
+    parts.push(metaDesc.trim());
+  }
+
+  const headings = document.querySelectorAll('h1, h2');
+  for (let i = 0; i < Math.min(3, headings.length); i++) {
+    const text = headings[i]?.textContent.trim();
+    if (text) {
+      parts.push(text);
+    }
+  }
+
+  const root = document.querySelector('main, article') ?? document.body;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      const tag = parent.tagName;
+      if (
+        tag === 'SCRIPT' ||
+        tag === 'STYLE' ||
+        tag === 'NOSCRIPT' ||
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        tag === 'OPTION' ||
+        parent.isContentEditable ||
+        parent.closest('input, textarea, select, [contenteditable="true"], [type="password"]')
+      ) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  let bodyText = '';
+  let current = walker.nextNode();
+  while (current && bodyText.length < 450) {
+    const chunk = current.textContent?.replace(/\s+/g, ' ').trim();
+    if (chunk) {
+      bodyText += (bodyText ? ' ' : '') + chunk;
+    }
+    current = walker.nextNode();
+  }
+
+  if (bodyText) {
+    parts.push(bodyText.slice(0, 450));
+  }
+
+  return parts.join(' | ').replace(/\s+/g, ' ').trim().slice(0, 700);
+}
 
 function toNonEmptyTuple(tabIds: readonly number[]): [number, ...number[]] | null {
   const first = tabIds[0];
@@ -162,5 +233,25 @@ export class ChromeBrowserAdapter implements BrowserAdapter {
 
     this.markSuppressedGroup(groupId);
     await chrome.tabGroups.update(groupId, updateProperties);
+  }
+
+  async extractPageSnippet(tabId: number): Promise<string | null> {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      const rawUrl = tab.url ?? tab.pendingUrl;
+      if (isRestrictedUrl(rawUrl)) {
+        return null;
+      }
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: readPublicPageSnippet,
+      });
+
+      const snippet = results[0]?.result;
+      return typeof snippet === 'string' && snippet.trim().length > 0 ? snippet.trim() : null;
+    } catch {
+      return null;
+    }
   }
 }

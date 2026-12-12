@@ -40,5 +40,9 @@ export function mapChromeTabToBrowserTab(tab: chrome.tabs.Tab): BrowserTab | nul
     mapped.existingGroupId = tab.groupId;
   }
 
+  if (typeof tab.openerTabId === 'number' && tab.openerTabId >= 0) {
+    mapped.openerTabId = tab.openerTabId;
+  }
+
   return mapped;
 }

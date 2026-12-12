@@ -36,7 +36,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/chrome-extension/src/popup/**/*.{ts,tsx}'],
+    files: [
+      'apps/chrome-extension/src/popup/**/*.{ts,tsx}',
+      'apps/chrome-extension/src/offscreen/**/*.ts',
+      'apps/chrome-extension/src/browser/chrome-adapter.ts',
+    ],
     languageOptions: {
       globals: {
         ...globals.browser,

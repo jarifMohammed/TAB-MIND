@@ -29,4 +29,5 @@ export interface BrowserAdapter {
   moveTabsToGroup(tabIds: number[], groupId: number): Promise<void>;
   ungroupTabs(tabIds: number[]): Promise<void>;
   updateGroup(groupId: number, options: GroupOptions): Promise<void>;
+  extractPageSnippet?(tabId: number): Promise<string | null>;
 }

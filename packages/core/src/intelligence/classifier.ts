@@ -6,8 +6,12 @@ import { clampConfidence } from './confidence.js';
 import {
   DEFAULT_DOMAIN_RULES,
   DEFAULT_KEYWORD_RULES,
+  DEFAULT_PATH_RULES,
+  DEFAULT_SUBDOMAIN_RULES,
   type DomainRule,
   type KeywordRuleSet,
+  type PathPatternRule,
+  type SubdomainPatternRule,
 } from './rules.js';
 
 export interface WorkspaceContextHint {
@@ -32,6 +36,8 @@ export interface Classifier {
 
 export interface RuleClassifierConfig {
   domainRules?: readonly DomainRule[];
+  subdomainRules?: readonly SubdomainPatternRule[];
+  pathRules?: readonly PathPatternRule[];
   keywordRules?: readonly KeywordRuleSet[];
   contextCollector?: ContextCollector;
 }
@@ -85,11 +91,15 @@ function getNormalizedPathname(normalizedUrl: string): string {
  */
 export class RuleClassifier implements Classifier {
   private readonly domainRules: readonly DomainRule[];
+  private readonly subdomainRules: readonly SubdomainPatternRule[];
+  private readonly pathRules: readonly PathPatternRule[];
   private readonly keywordRules: readonly KeywordRuleSet[];
   private readonly contextCollector: ContextCollector;
 
   constructor(config: RuleClassifierConfig = {}) {
     this.domainRules = config.domainRules ?? DEFAULT_DOMAIN_RULES;
+    this.subdomainRules = config.subdomainRules ?? DEFAULT_SUBDOMAIN_RULES;
+    this.pathRules = config.pathRules ?? DEFAULT_PATH_RULES;
     this.keywordRules = config.keywordRules ?? DEFAULT_KEYWORD_RULES;
     this.contextCollector = config.contextCollector ?? new ContextCollector();
   }
@@ -206,13 +216,34 @@ export class RuleClassifier implements Classifier {
 
     // Only apply rules at the highest matched specificity so generic domain defaults
     // do not override specific subdomain or URL-path rules.
+    let matchedSpecificDomain = false;
     for (const entry of matched) {
       if (entry.specificity !== bestSpecificity) {
         continue;
       }
+      matchedSpecificDomain = true;
       const evidence = getOrInitEvidence(evidenceMap, entry.rule.category);
       evidence.score += entry.rule.weight;
       evidence.reasons.push(`domain(${entry.rule.label ?? entry.rule.domain})`);
+    }
+
+    // Apply domain-agnostic subdomain/path pattern rules when no exact domain rule matched
+    if (!matchedSpecificDomain) {
+      for (const subRule of this.subdomainRules) {
+        if (matchesSubdomain(context.subdomain, subRule.subdomain)) {
+          const evidence = getOrInitEvidence(evidenceMap, subRule.category);
+          evidence.score += subRule.weight;
+          evidence.reasons.push(`subdomain(${subRule.subdomain})`);
+        }
+      }
+
+      for (const pathRule of this.pathRules) {
+        if (matchesPath(pathname, pathRule.pathPrefix)) {
+          const evidence = getOrInitEvidence(evidenceMap, pathRule.category);
+          evidence.score += pathRule.weight;
+          evidence.reasons.push(`path(${pathRule.pathPrefix})`);
+        }
+      }
     }
   }
 

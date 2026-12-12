@@ -13,7 +13,8 @@ describe('@tabmind/core domain models', () => {
       automaticGrouping: true,
       minimumConfidence: 0.85,
       preserveManualGroups: true,
-      allowSemanticClassification: false,
+      allowSemanticClassification: true,
+      allowPageSnippetExtraction: true,
       excludedDomains: [],
     });
     expect(Object.isFrozen(DEFAULT_USER_PREFERENCES)).toBe(true);

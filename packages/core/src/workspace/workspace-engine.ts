@@ -1,11 +1,20 @@
 import type { TabContext } from '../domain/context.js';
 import type { BrowserTab, Classification, UserPreferences, Workspace } from '../domain/models.js';
+import { CLASSIFICATION_CATEGORIES } from '../intelligence/categories.js';
 import type { WorkspaceContextHint } from '../intelligence/classifier.js';
 import { ClassificationService } from '../intelligence/classification-service.js';
-import { GroupingPolicy } from './grouping-policy.js';
+import { GroupingPolicy, isDomainExcluded } from './grouping-policy.js';
 import type { PersistedWorkspaceState, TabGroupColor } from './types.js';
 import { WorkspaceManager } from './workspace-manager.js';
 import { WorkspaceMatcher } from './workspace-matcher.js';
+
+const DEFAULT_WORKSPACE_NAMES: Record<string, string> = {
+  [CLASSIFICATION_CATEGORIES.EDUCATION]: 'Courses',
+};
+
+export function resolveDefaultWorkspaceName(category: string): string {
+  return DEFAULT_WORKSPACE_NAMES[category] ?? category;
+}
 
 export interface ClassifiedTabInput {
   tab: BrowserTab;
@@ -123,6 +132,53 @@ export class WorkspaceEngine {
       );
 
       if (!evaluation.allowed) {
+        // Inherit opener tab's workspace for ambiguous child pages (e.g. an Airtable job application form)
+        const canInheritFromOpener =
+          preferences.automaticGrouping &&
+          context.supported &&
+          !context.pinned &&
+          !isDomainExcluded(
+            context.hostname,
+            context.registrableDomain,
+            preferences.excludedDomains,
+          ) &&
+          !existingAssignment &&
+          classification.confidence < 0.6 &&
+          tab.openerTabId !== undefined;
+
+        if (canInheritFromOpener && tab.openerTabId !== undefined) {
+          const openerAssignment = state.assignments[tab.openerTabId];
+          const openerWorkspace = openerAssignment
+            ? state.workspaces[openerAssignment.workspaceId]
+            : undefined;
+
+          if (openerWorkspace) {
+            const didInherit = this.manager.assignTab(
+              state,
+              {
+                tabId: tab.id,
+                workspaceId: openerWorkspace.id,
+                confidence: 0.85,
+                source: 'auto',
+                context,
+              },
+              timestamp,
+            );
+            if (didInherit) {
+              mutated = true;
+              assignedTabIds.push(tab.id);
+              desiredGroupings.push({
+                tabId: tab.id,
+                windowId: tab.windowId ?? -1,
+                workspaceId: openerWorkspace.id,
+                workspaceName: openerWorkspace.name,
+                color: (openerWorkspace.color as TabGroupColor | undefined) ?? 'blue',
+              });
+              continue;
+            }
+          }
+        }
+
         if (existingAssignment && evaluation.nextStreak !== undefined) {
           existingAssignment.pendingReassignment = {
             targetWorkspaceId: targetWorkspace?.id ?? '',
@@ -154,7 +210,7 @@ export class WorkspaceEngine {
         this.manager.createWorkspace(
           state,
           {
-            name: classification.category,
+            name: resolveDefaultWorkspaceName(classification.category),
             category: classification.category,
             keywords: context.keywords,
             domains: context.registrableDomain ? [context.registrableDomain] : [],

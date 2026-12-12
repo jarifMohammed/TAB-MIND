@@ -37,7 +37,8 @@ export class ContextCollector {
     }
 
     const normalizedTitle = normalizeText(tab.title);
-    const cacheKey = `${urlInfo.normalizedUrl}\u0000${normalizedTitle}`;
+    const normalizedSnippet = normalizeText(tab.pageSnippet);
+    const cacheKey = `${urlInfo.normalizedUrl}\u0000${normalizedTitle}\u0000${normalizedSnippet}`;
     const cached = this.cache.get(cacheKey);
 
     if (cached) {
@@ -49,8 +50,13 @@ export class ContextCollector {
 
     const domainInfo = extractDomainInfo(urlInfo.hostname);
     const titleKeywords = extractTitleKeywords(tab.title);
+    const subdomainKeywords = extractTitleKeywords(domainInfo.subdomain, 6);
     const urlKeywords = extractUrlKeywords(urlInfo.pathSegments);
-    const keywords = mergeKeywords(titleKeywords, urlKeywords);
+    const snippetKeywords = normalizedSnippet ? extractTitleKeywords(normalizedSnippet, 20) : [];
+    const keywords = mergeKeywords(
+      mergeKeywords(titleKeywords, [...subdomainKeywords, ...urlKeywords]),
+      snippetKeywords,
+    );
 
     const context: TabContext = {
       tabId: tab.id,
@@ -64,7 +70,10 @@ export class ContextCollector {
       normalizedTitle,
       titleKeywords,
       urlKeywords,
+      ...(snippetKeywords.length > 0 ? { snippetKeywords } : {}),
       keywords,
+      ...(normalizedSnippet ? { pageSnippet: normalizedSnippet } : {}),
+      ...(tab.openerTabId !== undefined ? { openerTabId: tab.openerTabId } : {}),
       pinned: tab.pinned,
       collectedAt: this.now(),
     };

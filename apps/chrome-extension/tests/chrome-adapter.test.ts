@@ -183,4 +183,31 @@ describe('ChromeBrowserAdapter', () => {
     expect((await adapter.getGroup(55))?.id).toBe(55);
     expect(await adapter.getGroup(999)).toBeNull();
   });
+
+  it('extracts public page snippets for HTTP/HTTPS tabs and skips restricted schemes', async () => {
+    const getMock = vi
+      .fn()
+      .mockResolvedValueOnce(makeChromeTab({ id: 7, url: 'https://airtable.com/app123/form' }))
+      .mockResolvedValueOnce(makeChromeTab({ id: 8, url: 'chrome://settings' }));
+    const executeScriptMock = vi
+      .fn()
+      .mockResolvedValue([
+        { result: 'Apply for Software Engineer | Submit your candidate application' },
+      ]);
+
+    vi.stubGlobal('chrome', {
+      tabs: { get: getMock },
+      scripting: { executeScript: executeScriptMock },
+    });
+
+    const adapter = new ChromeBrowserAdapter();
+
+    const snippet = await adapter.extractPageSnippet(7);
+    expect(snippet).toBe('Apply for Software Engineer | Submit your candidate application');
+    expect(executeScriptMock).toHaveBeenCalledTimes(1);
+
+    const restrictedSnippet = await adapter.extractPageSnippet(8);
+    expect(restrictedSnippet).toBeNull();
+    expect(executeScriptMock).toHaveBeenCalledTimes(1);
+  });
 });

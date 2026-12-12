@@ -53,7 +53,13 @@ describe('Chrome Extension Manifest V3', () => {
     }
   });
 
-  it('requests only minimal MVP permissions (tabs, storage, tabGroups)', () => {
-    expect(manifest.permissions ?? []).toEqual(['tabs', 'storage', 'tabGroups']);
+  it('requests required v0.2 permissions (tabs, storage, tabGroups, scripting, offscreen)', () => {
+    expect(manifest.permissions ?? []).toEqual([
+      'tabs',
+      'storage',
+      'tabGroups',
+      'scripting',
+      'offscreen',
+    ]);
   });
 });

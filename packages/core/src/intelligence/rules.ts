@@ -161,8 +161,14 @@ export const DEFAULT_DOMAIN_RULES: readonly DomainRule[] = [
   // Career
   { domain: 'indeed.com', category: C.CAREER, weight: 0.88, label: 'indeed.com' },
   { domain: 'glassdoor.com', category: C.CAREER, weight: 0.86, label: 'glassdoor.com' },
-  { domain: 'greenhouse.io', category: C.CAREER, weight: 0.84, label: 'greenhouse.io' },
-  { domain: 'lever.co', category: C.CAREER, weight: 0.84, label: 'lever.co' },
+  { domain: 'greenhouse.io', category: C.CAREER, weight: 0.86, label: 'greenhouse.io' },
+  { domain: 'lever.co', category: C.CAREER, weight: 0.86, label: 'lever.co' },
+  { domain: 'ashbyhq.com', category: C.CAREER, weight: 0.88, label: 'ashbyhq.com' },
+  { domain: 'workable.com', category: C.CAREER, weight: 0.86, label: 'workable.com' },
+  { domain: 'smartrecruiters.com', category: C.CAREER, weight: 0.86, label: 'smartrecruiters.com' },
+  { domain: 'myworkdayjobs.com', category: C.CAREER, weight: 0.88, label: 'myworkdayjobs.com' },
+  { domain: 'wellfound.com', category: C.CAREER, weight: 0.86, label: 'wellfound.com' },
+  { domain: 'levels.fyi', category: C.CAREER, weight: 0.85, label: 'levels.fyi' },
 
   // Research
   { domain: 'arxiv.org', category: C.RESEARCH, weight: 0.92, label: 'arxiv.org' },
@@ -184,11 +190,21 @@ export const DEFAULT_DOMAIN_RULES: readonly DomainRule[] = [
   { domain: 'wikipedia.org', category: C.RESEARCH, weight: 0.76, label: 'wikipedia.org' },
   { domain: 'ietf.org', category: C.RESEARCH, weight: 0.8, label: 'ietf.org' },
 
-  // Education
+  // Education / Courses
   { domain: 'coursera.org', category: C.EDUCATION, weight: 0.9, label: 'coursera.org' },
   { domain: 'edx.org', category: C.EDUCATION, weight: 0.9, label: 'edx.org' },
-  { domain: 'udemy.com', category: C.EDUCATION, weight: 0.86, label: 'udemy.com' },
+  { domain: 'udemy.com', category: C.EDUCATION, weight: 0.88, label: 'udemy.com' },
   { domain: 'khanacademy.org', category: C.EDUCATION, weight: 0.9, label: 'khanacademy.org' },
+  {
+    domain: 'frontendmasters.com',
+    category: C.EDUCATION,
+    weight: 0.9,
+    label: 'frontendmasters.com',
+  },
+  { domain: 'egghead.io', category: C.EDUCATION, weight: 0.88, label: 'egghead.io' },
+  { domain: 'pluralsight.com', category: C.EDUCATION, weight: 0.88, label: 'pluralsight.com' },
+  { domain: 'codecademy.com', category: C.EDUCATION, weight: 0.88, label: 'codecademy.com' },
+  { domain: 'teachable.com', category: C.EDUCATION, weight: 0.86, label: 'teachable.com' },
   {
     domain: 'mit.edu',
     subdomainPrefix: 'ocw',
@@ -261,6 +277,50 @@ export const DEFAULT_DOMAIN_RULES: readonly DomainRule[] = [
     weight: 0.88,
     label: 'finance.yahoo.com',
   },
+];
+
+export interface SubdomainPatternRule {
+  subdomain: string;
+  category: string;
+  weight: number;
+}
+
+/**
+ * Domain-agnostic subdomain signals (e.g. jobs.company.com, academy.vendor.com).
+ */
+export const DEFAULT_SUBDOMAIN_RULES: readonly SubdomainPatternRule[] = [
+  { subdomain: 'jobs', category: C.CAREER, weight: 0.86 },
+  { subdomain: 'careers', category: C.CAREER, weight: 0.86 },
+  { subdomain: 'academy', category: C.EDUCATION, weight: 0.86 },
+  { subdomain: 'courses', category: C.EDUCATION, weight: 0.86 },
+  { subdomain: 'learn', category: C.EDUCATION, weight: 0.82 },
+  { subdomain: 'training', category: C.EDUCATION, weight: 0.82 },
+  { subdomain: 'docs', category: C.DEVELOPMENT, weight: 0.68 },
+  { subdomain: 'developer', category: C.DEVELOPMENT, weight: 0.78 },
+  { subdomain: 'shop', category: C.SHOPPING, weight: 0.78 },
+  { subdomain: 'store', category: C.SHOPPING, weight: 0.78 },
+  { subdomain: 'mail', category: C.COMMUNICATION, weight: 0.8 },
+  { subdomain: 'webmail', category: C.COMMUNICATION, weight: 0.82 },
+  { subdomain: 'billing', category: C.FINANCE, weight: 0.78 },
+];
+
+export interface PathPatternRule {
+  pathPrefix: string;
+  category: string;
+  weight: number;
+}
+
+/**
+ * Domain-agnostic URL path signals (e.g. anydomain.com/courses/..., anydomain.com/jobs/...).
+ */
+export const DEFAULT_PATH_RULES: readonly PathPatternRule[] = [
+  { pathPrefix: '/courses', category: C.EDUCATION, weight: 0.86 },
+  { pathPrefix: '/course', category: C.EDUCATION, weight: 0.82 },
+  { pathPrefix: '/lessons', category: C.EDUCATION, weight: 0.76 },
+  { pathPrefix: '/jobs', category: C.CAREER, weight: 0.86 },
+  { pathPrefix: '/careers', category: C.CAREER, weight: 0.86 },
+  { pathPrefix: '/checkout', category: C.SHOPPING, weight: 0.76 },
+  { pathPrefix: '/cart', category: C.SHOPPING, weight: 0.76 },
 ];
 
 export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
@@ -351,6 +411,8 @@ export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
     category: C.EDUCATION,
     strongKeywords: [
       'course',
+      'courses',
+      'academy',
       'lecture',
       'syllabus',
       'curriculum',
@@ -362,6 +424,7 @@ export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
       'homework',
       'exam',
       'certificate',
+      'certification',
       'classroom',
     ],
     supportingKeywords: [
@@ -372,11 +435,20 @@ export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
       'guide',
       'explained',
       'beginner',
-      'academy',
       'training',
       'workshop',
+      'module',
     ],
-    pathHints: ['course', 'courses', 'learn', 'learning', 'lecture', 'lectures', 'tutorial'],
+    pathHints: [
+      'course',
+      'courses',
+      'learn',
+      'learning',
+      'lecture',
+      'lectures',
+      'tutorial',
+      'academy',
+    ],
   },
   {
     category: C.CAREER,
@@ -391,10 +463,23 @@ export const DEFAULT_KEYWORD_RULES: readonly KeywordRuleSet[] = [
       'salary',
       'compensation',
       'applicant',
+      'candidate',
+      'application',
       'opening',
       'vacancy',
+      'qualifications',
+      'responsibilities',
     ],
-    supportingKeywords: ['job', 'role', 'position', 'apply', 'application', 'talent', 'remote'],
+    supportingKeywords: [
+      'job',
+      'role',
+      'position',
+      'apply',
+      'talent',
+      'remote',
+      'employment',
+      'cv',
+    ],
     pathHints: ['jobs', 'careers', 'apply', 'hiring', 'positions'],
   },
   {

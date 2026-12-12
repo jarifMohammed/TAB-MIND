@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@tabmind/core": "0.1.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

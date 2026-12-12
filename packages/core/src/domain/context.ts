@@ -49,7 +49,10 @@ export interface TabContext {
   normalizedTitle: string;
   titleKeywords: string[];
   urlKeywords: string[];
+  snippetKeywords?: string[];
   keywords: string[];
+  pageSnippet?: string;
+  openerTabId?: number;
   existingGroupId?: number;
   pinned: boolean;
   collectedAt: number;

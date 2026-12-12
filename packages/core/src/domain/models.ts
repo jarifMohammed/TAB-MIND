@@ -16,6 +16,8 @@ export interface BrowserTab {
   windowId?: number;
   active?: boolean;
   restricted?: boolean;
+  openerTabId?: number;
+  pageSnippet?: string;
 }
 
 export interface Workspace {
@@ -47,6 +49,7 @@ export interface UserPreferences {
   minimumConfidence: number;
   preserveManualGroups: boolean;
   allowSemanticClassification: boolean;
+  allowPageSnippetExtraction?: boolean;
   excludedDomains: string[];
 }
 
@@ -54,7 +57,8 @@ export const DEFAULT_USER_PREFERENCES: Readonly<UserPreferences> = Object.freeze
   automaticGrouping: true,
   minimumConfidence: 0.85,
   preserveManualGroups: true,
-  allowSemanticClassification: false,
+  allowSemanticClassification: true,
+  allowPageSnippetExtraction: true,
   excludedDomains: [],
 });
 

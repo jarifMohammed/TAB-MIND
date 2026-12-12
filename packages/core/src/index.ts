@@ -69,9 +69,20 @@ export {
 export {
   DEFAULT_DOMAIN_RULES,
   DEFAULT_KEYWORD_RULES,
+  DEFAULT_PATH_RULES,
+  DEFAULT_SUBDOMAIN_RULES,
   type DomainRule,
   type KeywordRuleSet,
+  type PathPatternRule,
+  type SubdomainPatternRule,
 } from './intelligence/rules.js';
+export { cosineSimilarity, isValidEmbeddingVector } from './intelligence/similarity.js';
+export type { EmbeddingProvider } from './intelligence/embedding-provider.js';
+export {
+  HybridClassifier,
+  type CategoryPrototype,
+  type HybridClassifierOptions,
+} from './intelligence/hybrid-classifier.js';
 export {
   RuleClassifier,
   type Classifier,
@@ -105,6 +116,7 @@ export {
 export { WorkspaceMatcher, type WorkspaceMatch } from './workspace/workspace-matcher.js';
 export { WorkspaceManager } from './workspace/workspace-manager.js';
 export {
+  resolveDefaultWorkspaceName,
   WorkspaceEngine,
   type ClassifiedTabInput,
   type DesiredTabGrouping,

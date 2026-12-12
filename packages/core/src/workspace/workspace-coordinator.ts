@@ -1,10 +1,12 @@
 import { ContextCollector } from '../context/context-collector.js';
 import type { BrowserTab, Classification, UserPreferences, Workspace } from '../domain/models.js';
 import { ClassificationService } from '../intelligence/classification-service.js';
+import { RuleClassifier } from '../intelligence/classifier.js';
 import type { BrowserAdapter, BrowserGroup } from '../ports/browser-adapter.js';
 import type { CoreLogger } from '../ports/logger.js';
 import type { PreferencesStore, WorkspaceStateStore } from '../ports/workspace-store.js';
 import { GroupReconciler } from './group-reconciler.js';
+import { isDomainExcluded } from './grouping-policy.js';
 import {
   createEmptyWorkspaceState,
   type PersistedWorkspaceState,
@@ -15,6 +17,7 @@ import { WorkspaceManager } from './workspace-manager.js';
 
 export interface WorkspaceCoordinatorOptions {
   contextCollector?: ContextCollector;
+  ruleClassifier?: RuleClassifier;
   classificationService?: ClassificationService;
   workspaceEngine?: WorkspaceEngine;
   groupReconciler?: GroupReconciler;
@@ -37,6 +40,7 @@ const MAX_PERSISTED_CACHE_ENTRIES = 300;
  */
 export class WorkspaceCoordinator {
   private readonly contextCollector: ContextCollector;
+  private readonly ruleClassifier: RuleClassifier;
   private readonly classificationService: ClassificationService;
   private readonly workspaceEngine: WorkspaceEngine;
   private readonly groupReconciler: GroupReconciler;
@@ -53,9 +57,15 @@ export class WorkspaceCoordinator {
   ) {
     this.now = options.now ?? (() => Date.now());
     this.contextCollector = options.contextCollector ?? new ContextCollector({ now: this.now });
+    this.ruleClassifier =
+      options.ruleClassifier ?? new RuleClassifier({ contextCollector: this.contextCollector });
     this.classificationService =
       options.classificationService ??
-      new ClassificationService({ contextCollector: this.contextCollector, logger });
+      new ClassificationService({
+        classifier: this.ruleClassifier,
+        contextCollector: this.contextCollector,
+        logger,
+      });
     this.workspaceManager = options.workspaceManager ?? new WorkspaceManager();
     this.workspaceEngine =
       options.workspaceEngine ??
@@ -121,7 +131,7 @@ export class WorkspaceCoordinator {
       let engineMutated = false;
 
       if (targetTabs.length > 0 && preferences.automaticGrouping) {
-        const classifiedInputs = await this.classifyWithCache(targetTabs, state);
+        const classifiedInputs = await this.classifyWithCache(targetTabs, state, preferences);
         const result = this.workspaceEngine.applyClassifiedTabs(
           classifiedInputs,
           state,
@@ -161,7 +171,7 @@ export class WorkspaceCoordinator {
         ...preferences,
         automaticGrouping: true,
       };
-      const classifiedInputs = await this.classifyWithCache(liveTabs, state);
+      const classifiedInputs = await this.classifyWithCache(liveTabs, state, effectivePrefs);
       const result = this.workspaceEngine.applyClassifiedTabs(
         classifiedInputs,
         state,
@@ -429,6 +439,7 @@ export class WorkspaceCoordinator {
   private async classifyWithCache(
     tabs: readonly BrowserTab[],
     state: PersistedWorkspaceState,
+    preferences: UserPreferences,
   ): Promise<ClassifiedTabInput[]> {
     const hints = this.workspaceEngine.getWorkspaceHints(state);
     const results: ClassifiedTabInput[] = [];
@@ -451,11 +462,9 @@ export class WorkspaceCoordinator {
         continue;
       }
 
-      // Only reuse persisted cache when no workspaces exist to influence workspace hints,
-      // or refresh hints cleanly when workspaces exist.
       const cacheKey = `${context.normalizedUrl}\u0000${context.normalizedTitle}`;
       const cached = state.classificationCache[cacheKey];
-      if (cached && hints.length === 0) {
+      if (cached && hints.length === 0 && cached.confidence >= preferences.minimumConfidence) {
         const classification: Classification = {
           category: cached.category,
           confidence: cached.confidence,
@@ -463,13 +472,53 @@ export class WorkspaceCoordinator {
           reason: cached.reason,
         };
         results.push({ tab, context, classification });
-      } else {
-        uncachedTabs.push(tab);
+        continue;
       }
+
+      // If rules alone are below confidence threshold, enrich with a safe visible page snippet
+      // before running hybrid semantic classification (unless excluded or pinned).
+      let enrichedTab = tab;
+      const rulePreview = this.ruleClassifier.classifyContext(context, hints);
+      const shouldInspectSnippet =
+        rulePreview.confidence < preferences.minimumConfidence &&
+        !tab.pinned &&
+        !isDomainExcluded(
+          context.hostname,
+          context.registrableDomain,
+          preferences.excludedDomains,
+        ) &&
+        preferences.allowPageSnippetExtraction !== false &&
+        !tab.pageSnippet &&
+        this.browserAdapter.extractPageSnippet !== undefined;
+
+      if (shouldInspectSnippet && this.browserAdapter.extractPageSnippet) {
+        try {
+          const snippet = await this.browserAdapter.extractPageSnippet(tab.id);
+          if (snippet) {
+            enrichedTab = { ...tab, pageSnippet: snippet };
+          }
+        } catch {
+          // Ignore snippet extraction failures (e.g., closed or privileged tab)
+        }
+      }
+
+      uncachedTabs.push(enrichedTab);
     }
 
     if (uncachedTabs.length > 0) {
-      const classified = await this.classificationService.classifyBatch(uncachedTabs, hints);
+      const classified = preferences.allowSemanticClassification
+        ? await this.classificationService.classifyBatch(uncachedTabs, hints)
+        : await Promise.all(
+            uncachedTabs.map(async (t) => {
+              const ctx = this.contextCollector.collect(t);
+              const cls = await this.ruleClassifier.classify(t, {
+                context: ctx,
+                existingWorkspaces: hints,
+              });
+              return { tabId: t.id, context: ctx, classification: cls };
+            }),
+          );
+
       for (let i = 0; i < classified.length; i++) {
         const item = classified[i];
         const tab = uncachedTabs[i];
