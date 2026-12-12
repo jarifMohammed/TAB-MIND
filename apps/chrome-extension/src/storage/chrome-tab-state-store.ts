@@ -27,7 +27,8 @@ function isValidTrackedTabRecord(value: unknown): value is TrackedTabRecord {
     typeof value.active === 'boolean' &&
     typeof value.restricted === 'boolean' &&
     typeof value.updatedAt === 'number' &&
-    (value.existingGroupId === undefined || typeof value.existingGroupId === 'number')
+    (value.existingGroupId === undefined || typeof value.existingGroupId === 'number') &&
+    (value.loadComplete === undefined || typeof value.loadComplete === 'boolean')
   );
 }
 

@@ -12,6 +12,7 @@ export interface TrackedTabRecord {
   active: boolean;
   existingGroupId?: number;
   restricted: boolean;
+  loadComplete?: boolean;
   updatedAt: number;
 }
 

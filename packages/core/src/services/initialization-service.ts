@@ -10,7 +10,11 @@ import {
   type TrackedTabRecord,
 } from '../ports/tab-state-store.js';
 
-export function toTrackedTabRecord(tab: BrowserTab, now: number): TrackedTabRecord {
+export function toTrackedTabRecord(
+  tab: BrowserTab,
+  now: number,
+  loadComplete?: boolean,
+): TrackedTabRecord {
   const restricted = tab.restricted ?? isRestrictedUrl(tab.url);
   const safeUrl = restricted ? '' : tab.url;
   const safeDomain = restricted ? '' : tab.domain || extractRegistrableDomain(safeUrl);
@@ -29,6 +33,10 @@ export function toTrackedTabRecord(tab: BrowserTab, now: number): TrackedTabReco
 
   if (tab.existingGroupId !== undefined) {
     record.existingGroupId = tab.existingGroupId;
+  }
+
+  if (loadComplete !== undefined) {
+    record.loadComplete = loadComplete;
   }
 
   return record;
@@ -50,7 +58,8 @@ export function hasTrackedTabChanged(
     existing.pinned !== next.pinned ||
     existing.active !== next.active ||
     existing.existingGroupId !== next.existingGroupId ||
-    existing.restricted !== next.restricted
+    existing.restricted !== next.restricted ||
+    (next.loadComplete === true && existing.loadComplete !== true)
   );
 }
 
@@ -134,7 +143,7 @@ export class InitializationService {
 
     for (const tab of liveTabs) {
       const existing = previousSnapshot.tabs[tab.id];
-      const candidate = toTrackedTabRecord(tab, timestamp);
+      const candidate = toTrackedTabRecord(tab, timestamp, existing ? existing.loadComplete : true);
 
       if (!existing) {
         nextSnapshot.tabs[tab.id] = candidate;

@@ -268,4 +268,40 @@ describe('TabEventProcessor', () => {
     expect(allLogCalls).not.toContain('Private Account Reset');
     expect(allLogCalls).not.toContain('secret.example.com');
   });
+
+  it('triggers processing once when status transitions to complete even if URL and title stay unchanged', async () => {
+    const adapter: Pick<BrowserAdapter, 'getTabs' | 'getCurrentWindowId'> = {
+      getTabs: vi.fn().mockResolvedValue([]),
+      getCurrentWindowId: vi.fn().mockResolvedValue(1),
+    };
+    const { store } = createSpyStore();
+    const logger = createSilentLogger();
+    const init = new InitializationService(adapter, store, logger);
+    await init.initialize('startup');
+
+    const processor = new TabEventProcessor(init, store, logger, { debounceMs: 10 });
+    const tab: BrowserTab = {
+      id: 40,
+      windowId: 1,
+      url: 'https://airtable.com/app123/form',
+      title: 'Airtable',
+      domain: 'airtable.com',
+      pinned: false,
+      active: true,
+      restricted: false,
+    };
+
+    processor.enqueue({ type: 'tab_updated', tabId: 40, tab, status: 'loading', timestamp: 100 });
+    const loadingResult = await processor.flushNow();
+    expect(loadingResult.upsertedTabIds).toEqual([40]);
+
+    processor.enqueue({ type: 'tab_updated', tabId: 40, tab, status: 'complete', timestamp: 200 });
+    const completeResult = await processor.flushNow();
+    expect(completeResult.upsertedTabIds).toEqual([40]);
+
+    // Subsequent duplicate complete without URL/title change is idempotent
+    processor.enqueue({ type: 'tab_updated', tabId: 40, tab, status: 'complete', timestamp: 300 });
+    const dupResult = await processor.flushNow();
+    expect(dupResult.upsertedTabIds).toEqual([]);
+  });
 });

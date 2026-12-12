@@ -37,7 +37,7 @@ const DEFAULT_DEBOUNCE_MS = 150;
  * so expensive downstream work (classification/grouping) never runs on every raw callback.
  */
 export class TabEventProcessor {
-  private readonly pendingUpserts = new Map<number, BrowserTab>();
+  private readonly pendingUpserts = new Map<number, { tab: BrowserTab; loadComplete?: boolean }>();
   private readonly pendingRemovals = new Map<number, TabRemovedEvent>();
   private readonly pendingActivations = new Map<number, TabActivatedEvent>();
   private pendingWindowFocus: WindowFocusedEvent | null = null;
@@ -63,7 +63,7 @@ export class TabEventProcessor {
     switch (event.type) {
       case 'tab_created':
         this.pendingRemovals.delete(event.tab.id);
-        this.pendingUpserts.set(event.tab.id, event.tab);
+        this.pendingUpserts.set(event.tab.id, { tab: event.tab });
         this.logger.info(
           `queued type=tab_created tabId=${String(event.tab.id)} windowId=${String(event.tab.windowId ?? -1)} restricted=${String(Boolean(event.tab.restricted))}`,
         );
@@ -71,7 +71,13 @@ export class TabEventProcessor {
 
       case 'tab_updated':
         if (!this.pendingRemovals.has(event.tabId)) {
-          this.pendingUpserts.set(event.tabId, event.tab);
+          const prev = this.pendingUpserts.get(event.tabId);
+          const loadComplete =
+            event.status === 'complete' || (prev?.loadComplete && prev.tab.url === event.tab.url);
+          this.pendingUpserts.set(event.tabId, {
+            tab: event.tab,
+            ...(loadComplete ? { loadComplete: true } : {}),
+          });
         }
         this.logger.info(
           `queued type=tab_updated tabId=${String(event.tabId)} status=${event.status ?? 'unknown'} restricted=${String(Boolean(event.tab.restricted))}`,
@@ -211,8 +217,8 @@ export class TabEventProcessor {
       }
     }
 
-    for (const tab of upserts) {
-      const candidate = toTrackedTabRecord(tab, timestamp);
+    for (const { tab, loadComplete } of upserts) {
+      const candidate = toTrackedTabRecord(tab, timestamp, loadComplete);
       const existing = snapshot.tabs[tab.id];
       if (hasTrackedTabChanged(existing, candidate)) {
         snapshot.tabs[tab.id] = candidate;

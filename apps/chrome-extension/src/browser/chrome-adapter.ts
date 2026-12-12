@@ -16,6 +16,11 @@ import { mapChromeTabToBrowserTab } from './chrome-tabs.js';
 function readPublicPageSnippet(): string {
   const parts: string[] = [];
 
+  const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute('content');
+  if (ogTitle && ogTitle.trim()) {
+    parts.push(ogTitle.trim());
+  }
+
   const metaDesc =
     document.querySelector('meta[name="description"]')?.getAttribute('content') ??
     document.querySelector('meta[property="og:description"]')?.getAttribute('content');
@@ -23,12 +28,24 @@ function readPublicPageSnippet(): string {
     parts.push(metaDesc.trim());
   }
 
-  const headings = document.querySelectorAll('h1, h2');
-  for (let i = 0; i < Math.min(3, headings.length); i++) {
+  const headings = document.querySelectorAll('h1, h2, h3, [role="heading"]');
+  for (let i = 0; i < Math.min(5, headings.length); i++) {
     const text = headings[i]?.textContent.trim();
     if (text) {
       parts.push(text);
     }
+  }
+
+  const labels = document.querySelectorAll('label, button[type="submit"]');
+  const labelTexts: string[] = [];
+  for (let i = 0; i < Math.min(8, labels.length); i++) {
+    const text = labels[i]?.textContent.replace(/\s+/g, ' ').trim();
+    if (text && text.length <= 80) {
+      labelTexts.push(text);
+    }
+  }
+  if (labelTexts.length > 0) {
+    parts.push(labelTexts.join(' · '));
   }
 
   const root = document.querySelector('main, article') ?? document.body;
@@ -58,7 +75,7 @@ function readPublicPageSnippet(): string {
 
   let bodyText = '';
   let current = walker.nextNode();
-  while (current && bodyText.length < 450) {
+  while (current && bodyText.length < 900) {
     const chunk = current.textContent?.replace(/\s+/g, ' ').trim();
     if (chunk) {
       bodyText += (bodyText ? ' ' : '') + chunk;
@@ -67,10 +84,10 @@ function readPublicPageSnippet(): string {
   }
 
   if (bodyText) {
-    parts.push(bodyText.slice(0, 450));
+    parts.push(bodyText.slice(0, 900));
   }
 
-  return parts.join(' | ').replace(/\s+/g, ' ').trim().slice(0, 700);
+  return parts.join(' | ').replace(/\s+/g, ' ').trim().slice(0, 1400);
 }
 
 function toNonEmptyTuple(tabIds: readonly number[]): [number, ...number[]] | null {

@@ -18,45 +18,73 @@ export interface CategoryPrototype {
 }
 
 const DEFAULT_CATEGORY_PROTOTYPES: readonly CategoryPrototype[] = [
+  // Development
   {
     category: CLASSIFICATION_CATEGORIES.DEVELOPMENT,
     description:
-      'Software engineering, programming, source code, GitHub repository, API documentation, developer tools, database, debugging',
+      'Software engineering, programming code, GitHub pull request, repository, API documentation, developer SDK, debugging',
+  },
+  {
+    category: CLASSIFICATION_CATEGORIES.DEVELOPMENT,
+    description:
+      'Database SQL query, backend architecture, frontend React TypeScript framework, Docker Kubernetes DevOps cloud console',
+  },
+  // Research
+  {
+    category: CLASSIFICATION_CATEGORIES.RESEARCH,
+    description:
+      'Academic research paper, scientific study, arXiv preprint, citations, technical RFC specification, whitepaper',
   },
   {
     category: CLASSIFICATION_CATEGORIES.RESEARCH,
     description:
-      'Academic research paper, scientific study, technical specification, whitepaper, citations, Wikipedia reference, benchmarks',
+      'Encyclopedia reference article, empirical benchmark evaluation, literature survey, clinical or laboratory findings',
+  },
+  // Education / Courses
+  {
+    category: CLASSIFICATION_CATEGORIES.EDUCATION,
+    description:
+      'Online course, video lessons, training academy, curriculum syllabus, enroll in course, certification module',
   },
   {
     category: CLASSIFICATION_CATEGORIES.EDUCATION,
     description:
-      'Online course, academy training, tutorial lesson, lecture, certification module, syllabus, learning platform',
+      'Programming tutorial, university lecture notes, interactive learning platform, workshop exercises, study guide',
+  },
+  // Career
+  {
+    category: CLASSIFICATION_CATEGORIES.CAREER,
+    description:
+      'Job posting, open engineering position, hiring company careers page, responsibilities, qualifications, benefits',
   },
   {
     category: CLASSIFICATION_CATEGORIES.CAREER,
     description:
-      'Job posting, career opportunity, employment application form, resume, hiring recruiter, candidate questionnaire, interview',
+      'Job application form, submit resume CV and LinkedIn profile, candidate questionnaire, apply for role, recruiter interview',
   },
+  // Shopping
   {
     category: CLASSIFICATION_CATEGORIES.SHOPPING,
     description:
-      'Online shopping, ecommerce product page, price comparison, add to cart, checkout, order shipping, retail store',
+      'Online ecommerce store, product price, add to cart, checkout shipping, discount coupon, customer product reviews',
   },
+  // Entertainment
   {
     category: CLASSIFICATION_CATEGORIES.ENTERTAINMENT,
     description:
-      'Music playlist, movie trailer, streaming video, gaming, podcast, comedy, television show, live entertainment',
+      'Music playlist, official video, movie trailer, streaming series episode, gaming livestream, podcast comedy entertainment',
   },
+  // Communication
   {
     category: CLASSIFICATION_CATEGORIES.COMMUNICATION,
     description:
-      'Email inbox, team chat, video meeting, messaging thread, calendar invite, collaboration channel',
+      'Email inbox, webmail messages, team chat Slack Discord channel, video meeting call, calendar scheduling',
   },
+  // Finance
   {
     category: CLASSIFICATION_CATEGORIES.FINANCE,
     description:
-      'Banking account, invoice billing, payroll, stock portfolio, tax statement, financial ledger, payments dashboard',
+      'Bank account balance, credit card statement, invoice billing, payroll tax filing, stock investment portfolio',
   },
 ];
 
@@ -81,15 +109,28 @@ function buildSemanticInput(context: TabContext): string {
     parts.push(context.pathSegments.slice(0, 6).join(' '));
   }
   if (context.pageSnippet) {
-    parts.push(context.pageSnippet.slice(0, 400));
+    parts.push(context.pageSnippet.slice(0, 800));
   }
   return parts.join(' | ');
+}
+
+function computeSoftmaxProbabilities(scores: readonly number[], temperature = 0.08): number[] {
+  if (scores.length === 0) {
+    return [];
+  }
+  const maxScore = Math.max(...scores);
+  const exps = scores.map((s) => Math.exp((s - maxScore) / temperature));
+  const sum = exps.reduce((acc, val) => acc + val, 0);
+  if (sum <= 0 || !Number.isFinite(sum)) {
+    return scores.map(() => 0);
+  }
+  return exps.map((e) => e / sum);
 }
 
 /**
  * Hybrid intelligence classifier (Section 9.7):
  * Uses fast deterministic rules first, and falls back to local semantic embeddings
- * + cosine similarity when rule confidence is below the auto-group threshold.
+ * + multi-anchor cosine similarity with softmax calibration when rules are unsure.
  */
 export class HybridClassifier implements Classifier {
   private readonly ruleClassifier: RuleClassifier;
@@ -138,44 +179,58 @@ export class HybridClassifier implements Classifier {
         return ruleResult;
       }
 
-      // 1. Score category prototypes via cosine similarity
-      let bestCategory = CLASSIFICATION_CATEGORIES.UNCATEGORIZED as string;
-      let bestSimilarity = -1;
-      let secondSimilarity = -1;
-
+      // 1. Compute max similarity per category across multi-anchor prototypes
+      const categoryMaxSim = new Map<string, number>();
       for (const proto of prototypeVectors) {
         const sim = cosineSimilarity(tabVector, proto.vector);
-        if (sim > bestSimilarity) {
-          secondSimilarity = bestSimilarity;
-          bestSimilarity = sim;
-          bestCategory = proto.category;
-        } else if (sim > secondSimilarity) {
-          secondSimilarity = sim;
+        const prev = categoryMaxSim.get(proto.category);
+        if (prev === undefined || sim > prev) {
+          categoryMaxSim.set(proto.category, sim);
         }
       }
 
-      // 2. Score existing workspaces semantically if available
+      const categories = Array.from(categoryMaxSim.keys());
+      const rawSims = categories.map((cat) => categoryMaxSim.get(cat) ?? 0);
+      const probs = computeSoftmaxProbabilities(rawSims, 0.08);
+
+      let bestCategory = CLASSIFICATION_CATEGORIES.UNCATEGORIZED as string;
+      let bestSimilarity = -1;
+      let bestProb = 0;
+
+      for (let i = 0; i < categories.length; i++) {
+        const sim = rawSims[i] ?? 0;
+        const prob = probs[i] ?? 0;
+        const cat = categories[i];
+        if (cat && sim > bestSimilarity) {
+          bestSimilarity = sim;
+          bestProb = prob;
+          bestCategory = cat;
+        }
+      }
+
+      // 2. Score existing workspaces semantically in one batched call
       const wsMatch = await this.matchWorkspaceSemantically(
         tabVector,
         options.existingWorkspaces ?? [],
       );
 
-      // Map cosine similarity (~0.20–0.65 typical for MiniLM) to calibrated [0, 1] confidence
-      const margin = bestSimilarity - Math.max(0, secondSimilarity);
+      // Calibrate confidence from softmax probability + absolute cosine floor
       let semanticConfidence = 0;
-      if (bestSimilarity >= 0.22) {
-        semanticConfidence = clampConfidence(0.45 + (bestSimilarity - 0.22) * 1.45 + margin * 0.5);
-      }
-
-      // Combine modest rule agreement when rule & semantic agree on the same category
-      if (ruleResult.category === bestCategory && ruleResult.confidence > 0) {
+      if (bestSimilarity >= 0.2) {
         semanticConfidence = clampConfidence(
-          Math.max(semanticConfidence, ruleResult.confidence + 0.28),
+          Math.max(bestProb * 0.98, 0.42 + (bestSimilarity - 0.2) * 1.6),
         );
       }
 
-      if (wsMatch && wsMatch.similarity >= 0.35) {
-        const wsConfidence = clampConfidence(0.55 + (wsMatch.similarity - 0.35) * 1.2);
+      // Boost when weak rule signal and semantic model agree on the same category
+      if (ruleResult.category === bestCategory && ruleResult.confidence > 0) {
+        semanticConfidence = clampConfidence(
+          Math.max(semanticConfidence, ruleResult.confidence + 0.35),
+        );
+      }
+
+      if (wsMatch && wsMatch.similarity >= 0.3) {
+        const wsConfidence = clampConfidence(0.68 + (wsMatch.similarity - 0.3) * 1.15);
         if (wsConfidence >= semanticConfidence && wsConfidence > ruleResult.confidence) {
           return {
             category: wsMatch.workspace.category,
@@ -192,7 +247,7 @@ export class HybridClassifier implements Classifier {
           category: bestCategory,
           confidence: semanticConfidence,
           source: 'semantic',
-          reason: `semantic(${bestCategory}, sim=${bestSimilarity.toFixed(2)})`,
+          reason: `semantic(${bestCategory}, sim=${bestSimilarity.toFixed(2)}, p=${bestProb.toFixed(2)})`,
         };
       }
 
@@ -242,19 +297,32 @@ export class HybridClassifier implements Classifier {
       return null;
     }
 
-    let best: { workspace: WorkspaceContextHint; similarity: number } | null = null;
+    const candidates: Array<{ workspace: WorkspaceContextHint; text: string }> = [];
     for (const ws of workspaces) {
       const wsText = `${ws.name} ${ws.category} ${ws.keywords.slice(0, 12).join(' ')}`.trim();
-      if (!wsText) {
-        continue;
+      if (wsText) {
+        candidates.push({ workspace: ws, text: wsText });
       }
-      const wsVector = await provider.embed(wsText);
-      if (!isValidEmbeddingVector(wsVector)) {
+    }
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    const texts = candidates.map((c) => c.text);
+    const vectors = provider.embedBatch
+      ? await provider.embedBatch(texts)
+      : await Promise.all(texts.map((t) => provider.embed(t)));
+
+    let best: { workspace: WorkspaceContextHint; similarity: number } | null = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const wsVector = vectors[i];
+      if (!candidate || !wsVector || !isValidEmbeddingVector(wsVector)) {
         continue;
       }
       const sim = cosineSimilarity(tabVector, wsVector);
       if (!best || sim > best.similarity) {
-        best = { workspace: ws, similarity: sim };
+        best = { workspace: candidate.workspace, similarity: sim };
       }
     }
 

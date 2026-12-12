@@ -1,7 +1,7 @@
 import type { CoreLogger, EmbeddingProvider } from '@tabmind/core';
 
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
-const INFERENCE_TIMEOUT_MS = 15_000;
+const INFERENCE_TIMEOUT_MS = 90_000;
 
 interface OffscreenEmbedResponse {
   ok: boolean;
